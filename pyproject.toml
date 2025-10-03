@@ -1,0 +1,20 @@
+[project]
+name = "scheduler"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pyside6>=6.9.3"]
+
+[tool.black]
+line-length = 120
+
+[tool.basedpyright]
+typeCheckingMode = "all"
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+reportAny = false
+reportUnusedCallResult = false
+
+[tool.ruff.lint]
+ignore = ["F722", "F821"]
