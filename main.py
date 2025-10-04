@@ -16,7 +16,7 @@ def main():
     window = MainWindow()
 
     employees = database.get_all_employees(DB_NAME)
-    window.set_employee_list(employees)
+    # window.set_employee_list(employees)
 
     window.show()
     sys.exit(app.exec())
