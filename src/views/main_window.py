@@ -1,8 +1,4 @@
-from PySide6.QtCore import (
-    QMetaObject,
-    QRect,
-    QSize,
-)
+from PySide6.QtCore import QMetaObject, QRect, QSize, Qt
 from PySide6.QtGui import (
     QFont,
 )
@@ -11,6 +7,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenuBar,
     QPushButton,
@@ -22,141 +19,235 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.assignment import Assignment
+
+from .schedule_widget import ScheduleWidget
+from src.schedule_model import ScheduleModel, Weekday
+from src.employee import employee_color
+
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, schedule_model: ScheduleModel):
         super().__init__()
+
+        self._schedule_model = schedule_model
+
         self.resize(1368, 862)
 
-        self.centralwidget = QWidget(self)
-        self.centralwidget.setObjectName("centralwidget")
-        self.verticalLayout = QVBoxLayout(self.centralwidget)
-        self.verticalLayout.setObjectName("verticalLayout")
-        self.top_layout = QHBoxLayout()
-        self.top_layout.setObjectName("top_layout")
-        self.title_label = QLabel(self.centralwidget)
-        self.title_label.setObjectName("title_label")
+        self._centralwidget = QWidget(self)
+        self._centralwidget.setObjectName("centralwidget")
+        self._verticalLayout = QVBoxLayout(self._centralwidget)
+        self._verticalLayout.setObjectName("verticalLayout")
+        self._top_layout = QHBoxLayout()
+        self._top_layout.setObjectName("top_layout")
+        self._title_label = QLabel(self._centralwidget)
+        self._title_label.setObjectName("title_label")
         font = QFont()
         font.setPointSize(22)
-        self.title_label.setFont(font)
+        self._title_label.setFont(font)
 
-        self.top_layout.addWidget(self.title_label)
+        self._top_layout.addWidget(self._title_label)
 
-        self.top_spacer = QSpacerItem(40, 20, hData=QSizePolicy.Policy.Expanding, vData=QSizePolicy.Policy.Minimum)
+        self._top_spacer = QSpacerItem(40, 20, hData=QSizePolicy.Policy.Expanding, vData=QSizePolicy.Policy.Minimum)
 
-        self.top_layout.addItem(self.top_spacer)
+        self._top_layout.addItem(self._top_spacer)
 
-        self.top_button_layout = QHBoxLayout()
-        self.top_button_layout.setObjectName("top_button_layout")
-        self.create_task_button = QPushButton(self.centralwidget)
-        self.create_task_button.setObjectName("create_task_button")
-        self.create_task_button.setFlat(False)
+        self._top_button_layout = QHBoxLayout()
+        self._top_button_layout.setObjectName("top_button_layout")
+        self._create_task_button = QPushButton(self._centralwidget)
+        self._create_task_button.setObjectName("create_task_button")
+        self._create_task_button.setFlat(False)
 
-        self.top_button_layout.addWidget(self.create_task_button)
+        self._top_button_layout.addWidget(self._create_task_button)
 
-        self.modify_task_button = QPushButton(self.centralwidget)
-        self.modify_task_button.setObjectName("modify_task_button")
+        self._modify_task_button = QPushButton(self._centralwidget)
+        self._modify_task_button.setObjectName("modify_task_button")
 
-        self.top_button_layout.addWidget(self.modify_task_button)
+        self._top_button_layout.addWidget(self._modify_task_button)
 
-        self.top_layout.addLayout(self.top_button_layout)
+        self._top_layout.addLayout(self._top_button_layout)
 
-        self.verticalLayout.addLayout(self.top_layout)
+        self._verticalLayout.addLayout(self._top_layout)
 
-        self.main_layout = QHBoxLayout()
-        self.main_layout.setObjectName("main_layout")
-        self.employee_layout = QVBoxLayout()
-        self.employee_layout.setObjectName("employee_layout")
-        self.employee_layout.setSizeConstraint(QLayout.SizeConstraint.SetMaximumSize)
-        self.employee_label = QLabel(self.centralwidget)
-        self.employee_label.setObjectName("employee_label")
-        self.employee_label.setMaximumSize(QSize(16777215, 16777215))
+        self._main_layout = QHBoxLayout()
+        self._main_layout.setObjectName("main_layout")
+
+        self._employee_layout = QVBoxLayout()
+        self._employee_layout.setObjectName("employee_layout")
+        self._employee_layout.setSizeConstraint(QLayout.SizeConstraint.SetMaximumSize)
+
+        self._employee_header_layout = QHBoxLayout()
+        self._employee_header_layout.setObjectName("employee_header_layout")
+        self._employee_header_layout.setSizeConstraint(QLayout.SizeConstraint.SetMaximumSize)
+
+        self._employee_layout.addLayout(self._employee_header_layout)
+
+        self._employee_label = QLabel(self._centralwidget)
+        self._employee_label.setObjectName("employee_label")
+        self._employee_label.setMaximumSize(QSize(16777215, 16777215))
         font1 = QFont()
         font1.setPointSize(16)
-        self.employee_label.setFont(font1)
+        self._employee_label.setFont(font1)
 
-        self.employee_layout.addWidget(self.employee_label)
+        self._employee_header_layout.addWidget(self._employee_label)
 
-        self.employee_list = QListWidget(self.centralwidget)
-        self.employee_list.setObjectName("employee_list")
+        self._create_employee_button = QPushButton(self._centralwidget)
+        self._create_employee_button.setObjectName("create_employee_button")
+        self._create_employee_button.setFlat(False)
+        self._create_employee_button.setMaximumSize(QSize(25, 25))
+
+        self._employee_header_layout.addWidget(self._create_employee_button)
+
+        self._employee_list = QListWidget(self._centralwidget)
+        self._employee_list.setObjectName("employee_list")
         sizePolicy = QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Expanding)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
-        sizePolicy.setHeightForWidth(self.employee_list.sizePolicy().hasHeightForWidth())
-        self.employee_list.setSizePolicy(sizePolicy)
-        self.employee_list.setMaximumSize(QSize(16777215, 16777215))
+        sizePolicy.setHeightForWidth(self._employee_list.sizePolicy().hasHeightForWidth())
+        self._employee_list.setSizePolicy(sizePolicy)
+        self._employee_list.setMaximumSize(QSize(16777215, 16777215))
 
-        self.employee_layout.addWidget(self.employee_list)
+        self._employee_layout.addWidget(self._employee_list)
 
-        self.main_layout.addLayout(self.employee_layout)
+        self._main_layout.addLayout(self._employee_layout)
 
-        self.schedule_layout = QVBoxLayout()
-        self.schedule_layout.setObjectName("schedule_layout")
-        self.day_selection = QTabWidget(self.centralwidget)
-        self.day_selection.setObjectName("day_selection")
-        self.day_selection.setMinimumSize(QSize(1100, 0))
-        self.tab_monday = QWidget()
-        self.tab_monday.setObjectName("tab_monday")
-        self.day_selection.addTab(self.tab_monday, "")
-        self.tab_tuesday = QWidget()
-        self.tab_tuesday.setObjectName("tab_tuesday")
-        self.day_selection.addTab(self.tab_tuesday, "")
-        self.tab_wednesday = QWidget()
-        self.tab_wednesday.setObjectName("tab_wednesday")
-        self.day_selection.addTab(self.tab_wednesday, "")
-        self.tab_thursday = QWidget()
-        self.tab_thursday.setObjectName("tab_thursday")
-        self.day_selection.addTab(self.tab_thursday, "")
-        self.tab_friday = QWidget()
-        self.tab_friday.setObjectName("tab_friday")
-        self.day_selection.addTab(self.tab_friday, "")
+        self._schedule_layout = QVBoxLayout()
+        self._schedule_layout.setObjectName("schedule_layout")
+        self._day_selection = QTabWidget(self._centralwidget)
+        self._day_selection.setObjectName("day_selection")
+        self._day_selection.setMinimumSize(QSize(1100, 0))
+        self._tab_monday = QWidget()
+        self._tab_monday.setObjectName("tab_monday")
+        self._day_selection.addTab(self._tab_monday, "")
+        self._tab_tuesday = QWidget()
+        self._tab_tuesday.setObjectName("tab_tuesday")
+        self._day_selection.addTab(self._tab_tuesday, "")
+        self._tab_wednesday = QWidget()
+        self._tab_wednesday.setObjectName("tab_wednesday")
+        self._day_selection.addTab(self._tab_wednesday, "")
+        self._tab_thursday = QWidget()
+        self._tab_thursday.setObjectName("tab_thursday")
+        self._day_selection.addTab(self._tab_thursday, "")
+        self._tab_friday = QWidget()
+        self._tab_friday.setObjectName("tab_friday")
+        self._day_selection.addTab(self._tab_friday, "")
 
-        self.schedule_layout.addWidget(self.day_selection)
+        self._schedule_layout.addWidget(self._day_selection)
 
-        self.warning_layout = QVBoxLayout()
-        self.warning_layout.setObjectName("warning_layout")
-        self.warning_label = QLabel(self.centralwidget)
-        self.warning_label.setObjectName("warning_label")
+        self._warning_layout = QVBoxLayout()
+        self._warning_layout.setObjectName("warning_layout")
+        self._warning_label = QLabel(self._centralwidget)
+        self._warning_label.setObjectName("warning_label")
 
-        self.warning_layout.addWidget(self.warning_label)
+        self._warning_layout.addWidget(self._warning_label)
 
-        self.warning_list = QListWidget(self.centralwidget)
-        self.warning_list.setObjectName("warning_list")
+        self._warning_list = QListWidget(self._centralwidget)
+        self._warning_list.setObjectName("warning_list")
         sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
-        sizePolicy1.setHeightForWidth(self.warning_list.sizePolicy().hasHeightForWidth())
-        self.warning_list.setSizePolicy(sizePolicy1)
+        sizePolicy1.setHeightForWidth(self._warning_list.sizePolicy().hasHeightForWidth())
+        self._warning_list.setSizePolicy(sizePolicy1)
 
-        self.warning_layout.addWidget(self.warning_list)
+        self._warning_layout.addWidget(self._warning_list)
 
-        self.schedule_layout.addLayout(self.warning_layout)
+        self._schedule_layout.addLayout(self._warning_layout)
 
-        self.main_layout.addLayout(self.schedule_layout)
+        self._main_layout.addLayout(self._schedule_layout)
 
-        self.verticalLayout.addLayout(self.main_layout)
+        self._verticalLayout.addLayout(self._main_layout)
 
-        self.setCentralWidget(self.centralwidget)
-        self.menubar = QMenuBar(self)
-        self.menubar.setObjectName("menubar")
-        self.menubar.setGeometry(QRect(0, 0, 1368, 27))
-        self.setMenuBar(self.menubar)
-        self.statusbar = QStatusBar(self)
-        self.statusbar.setObjectName("statusbar")
-        self.setStatusBar(self.statusbar)
+        self.setCentralWidget(self._centralwidget)
+        self._menubar = QMenuBar(self)
+        self._menubar.setObjectName("menubar")
+        self._menubar.setGeometry(QRect(0, 0, 1368, 27))
+        self.setMenuBar(self._menubar)
+        self._statusbar = QStatusBar(self)
+        self._statusbar.setObjectName("statusbar")
+        self.setStatusBar(self._statusbar)
 
-        self.day_selection.setCurrentIndex(0)
+        self._day_selection.setCurrentIndex(0)
 
         QMetaObject.connectSlotsByName(self)
 
         self.setWindowTitle("Zeitplan Manager")
-        self.title_label.setText("Zeitplan Manager")
-        self.create_task_button.setText("Neue Aufgabe")
-        self.modify_task_button.setText("Aufgabe bearbeiten")
-        self.employee_label.setText("Mitarbeiter")
-        self.day_selection.setTabText(self.day_selection.indexOf(self.tab_monday), "Montag")
-        self.day_selection.setTabText(self.day_selection.indexOf(self.tab_tuesday), "Dienstag")
-        self.day_selection.setTabText(self.day_selection.indexOf(self.tab_wednesday), "Mittwoch")
-        self.day_selection.setTabText(self.day_selection.indexOf(self.tab_thursday), "Donnerstag")
-        self.day_selection.setTabText(self.day_selection.indexOf(self.tab_friday), "Freitag")
-        self.warning_label.setText("Warnungen")
+        self._title_label.setText("Zeitplan Manager")
+        self._create_task_button.setText("Neue Aufgabe")
+        self._modify_task_button.setText("Aufgabe bearbeiten")
+        self._employee_label.setText("Mitarbeiter")
+        self._create_employee_button.setText("+")
+        self._day_selection.setTabText(self._day_selection.indexOf(self._tab_monday), "Montag")
+        self._day_selection.setTabText(self._day_selection.indexOf(self._tab_tuesday), "Dienstag")
+        self._day_selection.setTabText(self._day_selection.indexOf(self._tab_wednesday), "Mittwoch")
+        self._day_selection.setTabText(self._day_selection.indexOf(self._tab_thursday), "Donnerstag")
+        self._day_selection.setTabText(self._day_selection.indexOf(self._tab_friday), "Freitag")
+        self._warning_label.setText("Warnungen")
+
+        self._monday_layout = QVBoxLayout()
+        self._monday_layout.setObjectName("monday_layout")
+        self._monday_schedule_view = ScheduleWidget(
+            task_manager=schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager,
+            employee_manager=schedule_model.employee_manager,
+        )
+        self._monday_schedule_view.setObjectName("monday_schedule_view")
+        self._monday_layout.addWidget(self._monday_schedule_view)
+        self._tab_monday.setLayout(self._monday_layout)
+
+        self._tuesday_layout = QVBoxLayout()
+        self._tuesday_layout.setObjectName("tuesday_layout")
+        self._tuesday_schedule_view = ScheduleWidget(
+            task_manager=schedule_model.get_daily_schedule(Weekday.TUESDAY).task_manager,
+            employee_manager=schedule_model.employee_manager,
+        )
+        self._tuesday_schedule_view.setObjectName("tuesday_schedule_view")
+        self._tuesday_layout.addWidget(self._tuesday_schedule_view)
+        self._tab_tuesday.setLayout(self._tuesday_layout)
+
+        self._wednesday_layout = QVBoxLayout()
+        self._wednesday_layout.setObjectName("wednesday_layout")
+        self._wednesday_schedule_view = ScheduleWidget(
+            task_manager=schedule_model.get_daily_schedule(Weekday.WEDNESDAY).task_manager,
+            employee_manager=schedule_model.employee_manager,
+        )
+        self._wednesday_schedule_view.setObjectName("wednesday_schedule_view")
+        self._wednesday_layout.addWidget(self._wednesday_schedule_view)
+        self._tab_wednesday.setLayout(self._wednesday_layout)
+
+        self._thursday_layout = QVBoxLayout()
+        self._thursday_layout.setObjectName("thursday_layout")
+        self._thursday_schedule_view = ScheduleWidget(
+            task_manager=schedule_model.get_daily_schedule(Weekday.THURSDAY).task_manager,
+            employee_manager=schedule_model.employee_manager,
+        )
+        self._thursday_schedule_view.setObjectName("thursday_schedule_view")
+        self._thursday_layout.addWidget(self._thursday_schedule_view)
+        self._tab_thursday.setLayout(self._thursday_layout)
+
+        self._friday_layout = QVBoxLayout()
+        self._friday_layout.setObjectName("friday_layout")
+        self._friday_schedule_view = ScheduleWidget(
+            task_manager=schedule_model.get_daily_schedule(Weekday.FRIDAY).task_manager,
+            employee_manager=schedule_model.employee_manager,
+        )
+        self._friday_schedule_view.setObjectName("friday_schedule_view")
+        self._friday_layout.addWidget(self._friday_schedule_view)
+        self._tab_friday.setLayout(self._friday_layout)
+
+        self.update_employees()
+
+    def update_employees(self) -> None:
+        self._employee_list.clear()
+        for employee_id, employee in self._schedule_model.employee_manager.all_employees():
+            item = QListWidgetItem(f"{employee.name}\n    {employee.total_hours} Stunden")
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            item.setBackground(employee_color(employee_id))
+            self._employee_list.addItem(item)
+
+    def set_assignments(self, weekday: Weekday, assignments: list[Assignment]) -> None:
+        {
+            Weekday.MONDAY: self._monday_schedule_view,
+            Weekday.TUESDAY: self._tuesday_schedule_view,
+            Weekday.WEDNESDAY: self._wednesday_schedule_view,
+            Weekday.THURSDAY: self._thursday_schedule_view,
+            Weekday.FRIDAY: self._friday_schedule_view,
+        }[weekday].set_assignments(assignments)

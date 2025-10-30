@@ -1,12 +1,12 @@
 from dataclasses import dataclass
 
-from .employee import Employee
-from .task import Task
-from datetime import time
+from .employee import EmployeeId
+from .task import TaskId
+from .timespan import Timespan
 
 
 @dataclass
 class Assignment:
-    employee: Employee
-    task: Task
-    timespan: tuple[time, time]
+    employee_id: EmployeeId
+    task_id: TaskId
+    timespan: Timespan
