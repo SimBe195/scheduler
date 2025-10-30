@@ -1,6 +1,6 @@
 from typing import override
-from PySide6.QtCore import QRect, QTime, Qt
-from PySide6.QtGui import QFont, QFontMetrics, QPaintEvent, QPainter, QPainterPath, QPalette
+from PySide6.QtCore import QPoint, QRect, QTime, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics, QMouseEvent, QPaintEvent, QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QWidget
 from src.employee import Employee, EmployeeId, employee_color
 from src.task import Task, TaskId
@@ -13,6 +13,9 @@ TIME_INTERVAL_MINUTES = 30
 
 
 class ScheduleWidget(QWidget):
+
+    assignment_created = Signal(TaskId, EmployeeId, QTime, QTime)
+
     def __init__(
         self,
         parent: QWidget | None = None,
@@ -33,9 +36,19 @@ class ScheduleWidget(QWidget):
         self._assignments: list[Assignment] = []
         self._employees: dict[EmployeeId, Employee] = {}
 
+        self._current_employee_id = -1
+
         self._row_label_width = 20
 
+        self._is_dragging = False
+        self._drag_start_pos = QPoint(0, 0)
+        self._drag_task_row: int = 0
+        self._ghost_rect: QRect | None = None
+
         self.update()
+
+    def set_current_employee_id(self, employee_id: EmployeeId) -> None:
+        self._current_employee_id = employee_id
 
     @override
     def paintEvent(self, _: QPaintEvent):
@@ -44,6 +57,96 @@ class ScheduleWidget(QWidget):
 
         self.draw_headers_and_grid(painter)
         self.draw_assignments(painter)
+
+        if self._ghost_rect and self._current_employee_id != -1:
+            painter.save()
+            color = employee_color(self._current_employee_id)
+            color.setAlpha(150)
+            painter.fillRect(self._ghost_rect, color)
+            painter.restore()
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if self._current_employee_id == -1:
+            return
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and event.pos().x() >= self._row_label_width
+            and event.pos().y() >= self._header_height
+        ):
+
+            row = int((event.pos().y() - self._header_height) / self._row_height)
+            if row < len(self._tasks):
+                self._is_dragging = True
+                self._drag_start_pos = event.pos()
+                self._drag_task_row = row
+                event.accept()
+
+    @override
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._current_employee_id == -1:
+            return
+        if not self._is_dragging:
+            return
+
+        start_time = self._time_from_x(self._drag_start_pos.x())
+        current_time = self._time_from_x(event.pos().x())
+
+        snapped_start = self._snap_time(start_time)
+        snapped_end = self._snap_time(current_time)
+
+        if snapped_end == snapped_start:
+            return
+
+        if snapped_start > snapped_end:
+            snapped_start, snapped_end = snapped_end, snapped_start
+
+        self._ghost_rect = self._get_rect_for_task_timespan(
+            task_row=self._drag_task_row, timespan=Timespan(snapped_start, snapped_end)
+        )
+        self.update()
+        event.accept()
+
+    @override
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._current_employee_id == -1:
+            return
+        if not self._is_dragging:
+            return
+
+        start_time = self._time_from_x(self._drag_start_pos.x())
+        current_time = self._time_from_x(event.pos().x())
+
+        snapped_start = self._snap_time(start_time)
+        snapped_end = self._snap_time(current_time)
+
+        if snapped_end == snapped_start:
+            return
+
+        if snapped_start > snapped_end:
+            snapped_start, snapped_end = snapped_end, snapped_start
+
+        task_id, _ = self._tasks[self._drag_task_row]
+
+        self.assignment_created.emit(task_id, self._current_employee_id, snapped_start, snapped_end)
+
+        self._is_dragging = False
+        self._ghost_rect = None
+
+    def _time_from_x(self, x: int) -> QTime:
+        day_minutes = TIME_START.secsTo(TIME_END) / 60
+        x_in_grid = max(0, x - self._row_label_width)
+
+        percent_along = min(1.0, x_in_grid / self.grid_width)
+        minutes_from_start = day_minutes * percent_along
+
+        return TIME_START.addSecs(int(minutes_from_start * 60))
+
+    def _snap_time(self, time: QTime) -> QTime:
+        total_minutes = time.hour() * 60 + time.minute()
+        snapped_minutes = round(total_minutes / 15) * 15
+
+        return QTime(snapped_minutes // 60, snapped_minutes % 60)
 
     def set_tasks(self, tasks: list[tuple[TaskId, Task]]) -> None:
         self._tasks = tasks

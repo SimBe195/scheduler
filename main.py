@@ -41,16 +41,14 @@ def main():
         )
     )
 
-    app = QApplication(sys.argv)
-    window = MainWindow(schedule_model=schedule_model)
-
-    window.update_employees()
-
     schedule_model.get_daily_schedule(Weekday.MONDAY).assignments = [
         Assignment(employee_id=0, task_id=0, timespan=Timespan(start=QTime(10, 0), end=QTime(11, 0))),
         Assignment(employee_id=0, task_id=1, timespan=Timespan(start=QTime(12, 0), end=QTime(13, 30))),
         Assignment(employee_id=1, task_id=0, timespan=Timespan(start=QTime(13, 15), end=QTime(15, 30))),
     ]
+
+    app = QApplication(sys.argv)
+    window = MainWindow(schedule_model=schedule_model)
 
     window.show()
     sys.exit(app.exec())
