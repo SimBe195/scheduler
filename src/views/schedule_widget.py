@@ -2,8 +2,8 @@ from typing import override
 from PySide6.QtCore import QRect, QTime, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPaintEvent, QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QWidget
-from src.employee import EmployeeManager, employee_color
-from src.task import Task, TaskId, TaskManager
+from src.employee import Employee, EmployeeId, employee_color
+from src.task import Task, TaskId
 from src.timespan import Timespan
 from src.assignment import Assignment
 
@@ -15,8 +15,6 @@ TIME_INTERVAL_MINUTES = 30
 class ScheduleWidget(QWidget):
     def __init__(
         self,
-        task_manager: TaskManager,
-        employee_manager: EmployeeManager,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -31,10 +29,13 @@ class ScheduleWidget(QWidget):
         self._row_height = self._font.pointSize() + 12
         self._header_height = int(self._row_height * 1.4)
 
-        self._task_manager = task_manager
-        self._employee_manager = employee_manager
+        self._tasks: list[tuple[TaskId, Task]] = []
+        self._assignments: list[Assignment] = []
+        self._employees: dict[EmployeeId, Employee] = {}
 
-        self.refresh_data()
+        self._row_label_width = 20
+
+        self.update()
 
     @override
     def paintEvent(self, _: QPaintEvent):
@@ -44,21 +45,25 @@ class ScheduleWidget(QWidget):
         self.draw_headers_and_grid(painter)
         self.draw_assignments(painter)
 
-    def refresh_data(self) -> None:
-        self._tasks = self._task_manager.all_tasks()
+    def set_tasks(self, tasks: list[tuple[TaskId, Task]]) -> None:
+        self._tasks = tasks
         if not self._tasks:
             self._row_label_width = 20
         else:
             self._row_label_width = max(self._font_metrics.horizontalAdvance(task.name) for _, task in self._tasks) + 20
         self.update()
 
-    @property
-    def grid_width(self) -> int:
-        return self.width() - self._row_label_width - 30
+    def set_employees(self, employees: dict[EmployeeId, Employee]) -> None:
+        self._employees = employees
+        self.update()
 
     def set_assignments(self, assignments: list[Assignment]) -> None:
         self._assignments = assignments
-        self.refresh_data()
+        self.update()
+
+    @property
+    def grid_width(self) -> int:
+        return self.width() - self._row_label_width - 30
 
     def draw_headers_and_grid(self, painter: QPainter):
         painter.save()
@@ -110,9 +115,6 @@ class ScheduleWidget(QWidget):
         task_id_to_row_map = {id: i for i, (id, _) in enumerate(self._tasks)}
 
         for assignment in self._assignments:
-            if not self._task_manager.has_id(assignment.task_id):
-                continue
-
             task_row = task_id_to_row_map[assignment.task_id]
 
             rect = self._get_rect_for_task_timespan(task_row, assignment.timespan)
@@ -122,9 +124,7 @@ class ScheduleWidget(QWidget):
             rect_path.addRoundedRect(rect, 5, 5)
             painter.fillPath(rect_path, employee_color(assignment.employee_id))
             painter.setPen(self._color_palette.text().color())
-            painter.drawText(
-                rect, Qt.AlignmentFlag.AlignCenter, self._employee_manager.get_employee(assignment.employee_id).name
-            )
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._employees[assignment.employee_id].name)
             painter.restore()
 
     def _get_rect_for_task_timespan(self, task_row: int, timespan: Timespan) -> QRect:
