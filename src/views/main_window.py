@@ -29,6 +29,7 @@ from src.employee import employee_color
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import ID, Weekday
+from .time_header_widget import TimeHeaderWidget
 from .new_task_dialog import NewTaskDialog
 
 from .employee_item_widget import EmployeeItemWidget
@@ -183,7 +184,11 @@ class MainWindow(QMainWindow):
             schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
             schedule_scroll_area.setWidget(schedule_view)
 
+            header = TimeHeaderWidget(schedule_view)
+
+            tab_layout.addWidget(header)
             tab_layout.addWidget(schedule_scroll_area)
+
             tab.setLayout(tab_layout)
             self._day_selection.addTab(tab, "")
             self._schedule_views[weekday] = schedule_view

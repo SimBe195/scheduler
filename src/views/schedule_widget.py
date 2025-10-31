@@ -37,11 +37,10 @@ class ScheduleWidget(QWidget):
 
         self._font = QFont()
         self._font_metrics = QFontMetrics(self._font)
-        self._color_palette = QPalette()
+        self.color_palette = QPalette()
 
-        self._row_label_width = 0
-        self._row_height = self._font.pointSize() + 12
-        self._header_height = int(self._row_height * 1.4)
+        self.row_label_width = 0
+        self.row_height = self._font.pointSize() + 12
 
         self._tasks: dict[ID, Task] = {}
         self._assignments: dict[ID, Assignment] = {}
@@ -54,7 +53,7 @@ class ScheduleWidget(QWidget):
 
         self._current_employee_id = -1
 
-        self._row_label_width = 20
+        self.row_label_width = 20
 
         self._is_dragging = False
         self._drag_start_pos = QPoint(0, 0)
@@ -66,11 +65,11 @@ class ScheduleWidget(QWidget):
 
     @override
     def sizeHint(self) -> QSize:
-        return QSize(self._row_label_width + 1000, self._content_height())
+        return QSize(self.row_label_width + 1000, self._content_height())
 
     @override
     def minimumSizeHint(self) -> QSize:
-        return QSize(self._row_label_width + 300, self._content_height())
+        return QSize(self.row_label_width + 300, self._content_height())
 
     @override
     def paintEvent(self, _: QPaintEvent):
@@ -91,13 +90,9 @@ class ScheduleWidget(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._current_employee_id == -1:
             return
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and event.pos().x() >= self._row_label_width
-            and event.pos().y() >= self._header_height
-        ):
+        if event.button() == Qt.MouseButton.LeftButton and event.pos().x() >= self.row_label_width:
 
-            row = int((event.pos().y() - self._header_height) / self._row_height)
+            row = int(event.pos().y() / self.row_height)
             if row < len(self._row_task_ids):
                 self._is_dragging = True
                 self._drag_start_pos = event.pos()
@@ -180,11 +175,11 @@ class ScheduleWidget(QWidget):
         event.accept()
 
     def _content_height(self) -> int:
-        return self._header_height + max(1, len(self._row_task_ids)) * self._row_height
+        return max(1, len(self._row_task_ids)) * self.row_height
 
     def _time_from_x(self, x: int) -> QTime:
         day_minutes = TIME_START.secsTo(TIME_END) / 60
-        x_in_grid = max(0, x - self._row_label_width)
+        x_in_grid = max(0, x - self.row_label_width)
 
         percent_along = min(1.0, x_in_grid / self.grid_width)
         minutes_from_start = day_minutes * percent_along
@@ -223,9 +218,9 @@ class ScheduleWidget(QWidget):
     def set_tasks(self, tasks: list[tuple[ID, Task]]) -> None:
         self._tasks = dict(tasks)
         if not self._tasks:
-            self._row_label_width = 20
+            self.row_label_width = 20
         else:
-            self._row_label_width = (
+            self.row_label_width = (
                 max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
             )
 
@@ -271,46 +266,41 @@ class ScheduleWidget(QWidget):
 
     @property
     def grid_width(self) -> int:
-        return self.width() - self._row_label_width - 30
+        return self.width() - self.row_label_width - 30
 
     def draw_headers_and_grid(self, painter: QPainter):
         painter.save()
 
         # Task header background
-        painter.fillRect(0, self._header_height, self._row_label_width, self.height(), self._color_palette.accent())
+        painter.fillRect(0, 0, self.row_label_width, self.height(), self.color_palette.accent())
 
         # Grid background
-        painter.fillRect(
-            self._row_label_width, self._header_height, self.grid_width, self.height(), self._color_palette.dark()
-        )
+        painter.fillRect(self.row_label_width, 0, self.grid_width, self.height(), self.color_palette.dark())
 
         # Task labels and horizontal lines
         font = QFont()
         font.setBold(True)
         painter.setFont(font)
-        painter.drawLine(
-            self._row_label_width, self._header_height, self._row_label_width + self.grid_width, self._header_height
-        )
         current_row = 0
         for task_id, task in self._tasks.items():
             concurrent = task.max_concurrent
             rect = QRect(
                 0,
-                self._header_height + current_row * self._row_height,
-                self._row_label_width,
-                self._row_height * concurrent,
+                current_row * self.row_height,
+                self.row_label_width,
+                self.row_height * concurrent,
             )
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, task.name)
 
-            y_pos = self._header_height + (current_row + concurrent) * self._row_height
-            painter.drawLine(0, y_pos, self._row_label_width + self.grid_width, y_pos)
+            y_pos = (current_row + concurrent) * self.row_height
+            painter.drawLine(0, y_pos, self.row_label_width + self.grid_width, y_pos)
 
             # Empty slots
             for slot in task.slots:
                 rect = self._get_rect_for_timespan(
                     start_row=self._task_id_to_start_row[task_id], num_rows=slot.max_people, timespan=slot
                 )
-                painter.fillRect(rect, self._color_palette.light())
+                painter.fillRect(rect, self.color_palette.light())
 
             current_row += concurrent
 
@@ -320,12 +310,9 @@ class ScheduleWidget(QWidget):
         current_time = TIME_START
         while current_time <= TIME_END:
             minutes_from_start = TIME_START.secsTo(current_time) / 60
-            x_pos = self._row_label_width + int(minutes_from_start / total_minutes * self.grid_width)
+            x_pos = self.row_label_width + int(minutes_from_start / total_minutes * self.grid_width)
 
-            painter.drawText(
-                x_pos - 25, 0, 50, self._header_height, Qt.AlignmentFlag.AlignCenter, current_time.toString("hh:mm")
-            )
-            painter.drawLine(x_pos, self._header_height, x_pos, self.height())
+            painter.drawLine(x_pos, 0, x_pos, self.height())
             current_time = current_time.addSecs(60 * TIME_INTERVAL_MINUTES)
 
         painter.restore()
@@ -336,7 +323,7 @@ class ScheduleWidget(QWidget):
             rect_path = QPainterPath()
             rect_path.addRoundedRect(rect, 5, 5)
             painter.fillPath(rect_path, employee_color(self._assignments[id].employee_id))
-            painter.setPen(self._color_palette.text().color())
+            painter.setPen(self.color_palette.text().color())
             painter.drawText(
                 rect, Qt.AlignmentFlag.AlignCenter, self._employees[self._assignments[id].employee_id].name
             )
@@ -347,8 +334,8 @@ class ScheduleWidget(QWidget):
         minutes_from_start = TIME_START.secsTo(timespan.start) / 60
         duration_minutes = timespan.start.secsTo(timespan.end) / 60
         return QRect(
-            self._row_label_width + int(minutes_from_start / day_minutes * self.grid_width) + 2,
-            self._header_height + start_row * self._row_height + 2,
+            self.row_label_width + int(minutes_from_start / day_minutes * self.grid_width) + 2,
+            start_row * self.row_height + 2,
             int(duration_minutes / day_minutes * self.grid_width) - 4,
-            num_rows * self._row_height - 4,
+            num_rows * self.row_height - 4,
         )
