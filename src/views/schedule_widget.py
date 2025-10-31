@@ -17,7 +17,7 @@ from src.timespan import Timespan
 from src.assignment import Assignment
 from src.types import ID
 
-TIME_START = QTime(8, 0)
+TIME_START = QTime(7, 30)
 TIME_END = QTime(17, 0)
 TIME_INTERVAL_MINUTES = 30
 

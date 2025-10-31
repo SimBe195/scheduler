@@ -1,5 +1,5 @@
-from PySide6.QtGui import QColor, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QWidget
+from PySide6.QtGui import QColor, QFontMetrics, Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 
 class EmployeeItemWidget(QWidget):
@@ -20,6 +20,9 @@ class EmployeeItemWidget(QWidget):
         font.setBold(True)
         self._name_label.setFont(font)
 
+        width = QFontMetrics(font).horizontalAdvance(name)
+        self._name_label.setMinimumWidth(max(50, width))
+
         self._hours_label = QLabel(
             f"{assigned_minutes//60:02d}:{assigned_minutes%60:02d}h / {total_minutes//60:02d}:{total_minutes%60:02d}h"
         )
@@ -28,7 +31,7 @@ class EmployeeItemWidget(QWidget):
 
         layout = QHBoxLayout()
         layout.addWidget(self._name_label)
-        layout.addSpacerItem(QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum))
+        layout.addStretch(1)
         layout.addWidget(self._hours_label)
         layout.setContentsMargins(5, 5, 5, 5)
         self.setLayout(layout)
