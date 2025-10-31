@@ -164,25 +164,52 @@ class ScheduleWidget(QWidget):
 
     @override
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
-        assignment_id = self._assignment_at_point(event.pos())
-        if assignment_id is None:
+        task_id_slot = self._task_slot_at_point(event.pos())
+        if task_id_slot is None:
             super().contextMenuEvent(event)
             return
-        assignment = self._assignments[assignment_id]
+
+        task_id, slot = task_id_slot
+        task = self._tasks[task_id]
 
         menu = QMenu(self)
+        create_action = menu.addAction("Zuteilen")
         edit_action = menu.addAction("Bearbeiten")
         delete_action = menu.addAction("Löschen")
 
+        if self._current_employee_id == -1:
+            create_action.setEnabled(False)
+
+        assignment_id = self._assignment_at_point(event.pos())
+        if assignment_id is None:
+            edit_action.setEnabled(False)
+            delete_action.setEnabled(False)
+        else:
+            assignment = self._assignments[assignment_id]
+
         chosen = menu.exec(event.globalPos())
-        if chosen is edit_action:
-            task = self._tasks[assignment.task_id]
+        if chosen is create_action:
+            dialog = EditAssignmentDialog(
+                employee_name=self._employees[self._current_employee_id].name,
+                task_name=task.name,
+                slot=slot,
+                start=slot.start,
+                end=slot.end,
+            )
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                timespan = dialog.get_timespan()
+                self.assignment_created.emit(task_id, self._current_employee_id, timespan.start, timespan.end)
+            event.accept()
+            return
+
+        if chosen is edit_action and assignment_id is not None:
+            assignment = self._assignments[assignment_id]
             for slot in task.slots:
                 if not slot.overlaps(assignment.timespan):
                     continue
                 dialog = EditAssignmentDialog(
                     employee_name=self._employees[assignment.employee_id].name,
-                    task_name=self._tasks[assignment.task_id].name,
+                    task_name=task.name,
                     slot=slot,
                     start=assignment.timespan.start,
                     end=assignment.timespan.end,
@@ -190,12 +217,12 @@ class ScheduleWidget(QWidget):
                 if dialog.exec() == QDialog.DialogCode.Accepted:
                     timespan = dialog.get_timespan()
                     self.assignment_deleted.emit(assignment_id)
-                    self.assignment_created.emit(
-                        assignment.task_id, assignment.employee_id, timespan.start, timespan.end
-                    )
+                    self.assignment_created.emit(task_id, assignment.employee_id, timespan.start, timespan.end)
                 event.accept()
                 return
-        if chosen is delete_action:
+
+        if chosen is delete_action and assignment_id is not None:
+            assignment = self._assignments[assignment_id]
             self.assignment_deleted.emit(assignment_id)
             event.accept()
             return
@@ -232,6 +259,16 @@ class ScheduleWidget(QWidget):
         cropped_end = min(end, best_fitting_task_timespan.end)
 
         return Timespan(cropped_start, cropped_end)
+
+    def _task_slot_at_point(self, pos: QPoint) -> tuple[ID, Timespan] | None:
+        row = pos.y() // self.row_height
+        task_id = self._row_task_ids[row]
+        time = self._time_from_x(pos.x())
+        for slot in self._tasks[task_id].slots:
+            if slot.contains(time):
+                return task_id, slot
+
+        return None
 
     def _assignment_at_point(self, pos: QPoint) -> ID | None:
         for id, rect in self._assignment_regions.items():
