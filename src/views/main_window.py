@@ -6,6 +6,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLayout,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenuBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpacerItem,
     QStatusBar,
@@ -175,7 +177,13 @@ class MainWindow(QMainWindow):
 
             schedule_view = ScheduleWidget()
 
-            tab_layout.addWidget(schedule_view)
+            schedule_scroll_area = QScrollArea()
+            schedule_scroll_area.setWidgetResizable(True)
+            schedule_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+            schedule_scroll_area.setWidget(schedule_view)
+
+            tab_layout.addWidget(schedule_scroll_area)
             tab.setLayout(tab_layout)
             self._day_selection.addTab(tab, "")
             self._schedule_views[weekday] = schedule_view
@@ -249,6 +257,8 @@ class MainWindow(QMainWindow):
         schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
         view.set_tasks(schedule.task_manager.all())
         view.set_assignments(schedule.assignment_manager.all())
+
+        self.updateGeometry()
 
     def refresh_all_views(self) -> None:
         self.update_employee_list_widget()

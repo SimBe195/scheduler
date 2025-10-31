@@ -1,5 +1,5 @@
 from typing import override
-from PySide6.QtCore import QPoint, QRect, QTime, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, QTime, Qt, Signal
 from PySide6.QtGui import (
     QContextMenuEvent,
     QFont,
@@ -10,7 +10,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPalette,
 )
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QMenu, QSizePolicy, QWidget
 from src.employee import Employee, employee_color
 from src.task import Task
 from src.timespan import Timespan
@@ -32,6 +32,9 @@ class ScheduleWidget(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
         self._font = QFont()
         self._font_metrics = QFontMetrics(self._font)
         self._color_palette = QPalette()
@@ -61,8 +64,13 @@ class ScheduleWidget(QWidget):
 
         self.update()
 
-    def set_current_employee_id(self, employee_id: ID) -> None:
-        self._current_employee_id = employee_id
+    @override
+    def sizeHint(self) -> QSize:
+        return QSize(self._row_label_width + 1000, self._content_height())
+
+    @override
+    def minimumSizeHint(self) -> QSize:
+        return QSize(self._row_label_width + 300, self._content_height())
 
     @override
     def paintEvent(self, _: QPaintEvent):
@@ -171,6 +179,9 @@ class ScheduleWidget(QWidget):
         menu.exec(event.globalPos())
         event.accept()
 
+    def _content_height(self) -> int:
+        return self._header_height + max(1, len(self._row_task_ids)) * self._row_height
+
     def _time_from_x(self, x: int) -> QTime:
         day_minutes = TIME_START.secsTo(TIME_END) / 60
         x_in_grid = max(0, x - self._row_label_width)
@@ -206,6 +217,9 @@ class ScheduleWidget(QWidget):
 
         return None
 
+    def set_current_employee_id(self, employee_id: ID) -> None:
+        self._current_employee_id = employee_id
+
     def set_tasks(self, tasks: list[tuple[ID, Task]]) -> None:
         self._tasks = dict(tasks)
         if not self._tasks:
@@ -228,6 +242,8 @@ class ScheduleWidget(QWidget):
             current_row += concurrent_slots
 
         self.update()
+        self.setMinimumHeight(self._content_height())
+        self.updateGeometry()
 
     def set_employees(self, employees: list[tuple[ID, Employee]]) -> None:
         self._employees = dict(employees)
