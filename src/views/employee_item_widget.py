@@ -1,4 +1,4 @@
-from PySide6.QtGui import Qt
+from PySide6.QtGui import QColor, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QWidget
 
 
@@ -8,9 +8,12 @@ class EmployeeItemWidget(QWidget):
         name: str,
         assigned_minutes: float,
         total_minutes: float,
+        color: QColor,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("employeeItem")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         self._name_label = QLabel(name)
         font = self._name_label.font()
@@ -29,3 +32,18 @@ class EmployeeItemWidget(QWidget):
         layout.addWidget(self._hours_label)
         layout.setContentsMargins(5, 5, 5, 5)
         self.setLayout(layout)
+
+        self.setStyleSheet(
+            f"""
+            #employeeItem {{
+                background: {color.name()};
+                border: 3px solid transparent;
+                border-radius: 6px;
+                padding: 2px;
+            }}
+
+            #employeeItem[selected="true"] {{
+                border: 3px solid palette(highlight);
+            }}
+            """
+        )

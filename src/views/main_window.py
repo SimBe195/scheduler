@@ -210,10 +210,10 @@ class MainWindow(QMainWindow):
                 name=employee.name,
                 assigned_minutes=assignment_minutes,
                 total_minutes=total_minutes,
+                color=employee_color(employee_id),
             )
 
             item = QListWidgetItem(self._employee_list)
-            item.setBackground(employee_color(employee_id))
             item.setData(Qt.ItemDataRole.UserRole, employee_id)
             item.setSizeHint(item_widget.sizeHint())
             self._employee_list.setItemWidget(item, item_widget)
@@ -237,6 +237,13 @@ class MainWindow(QMainWindow):
             self.refresh_view_for_day(weekday)
 
     def on_employee_selection_changed(self, current: QListWidgetItem, _: QListWidgetItem) -> None:
+        for i in range(self._employee_list.count()):
+            item = self._employee_list.item(i)
+            widget = self._employee_list.itemWidget(item)
+            widget.setProperty("selected", current == item)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
         current_employee_id = current.data(Qt.ItemDataRole.UserRole)
         for view in self._schedule_views.values():
             view.set_current_employee_id(current_employee_id)
