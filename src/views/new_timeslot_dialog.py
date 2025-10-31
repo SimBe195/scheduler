@@ -1,6 +1,5 @@
 from typing import override
 
-from PySide6.QtCore import QTime
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
     QDateTimeEdit,
@@ -15,13 +14,14 @@ from PySide6.QtWidgets import (
 )
 
 from src.timespan import GroupTimespan
+from .schedule_widget import TIME_START, TIME_END
 
 
 class TimeEdit(QTimeEdit):
     @override
     def stepBy(self, steps: int) -> None:
         if self.currentSection() == QDateTimeEdit.Section.MinuteSection:
-            self.setTime(self.time().addSecs(steps * 60 * 15))
+            self.setTime(self.time().addSecs(steps * 60 * 5))
             return
         return super().stepBy(steps)
 
@@ -36,17 +36,17 @@ class NewTimeslotDialog(QDialog):
 
         self._start_time_input = TimeEdit()
         self._start_time_input.setDisplayFormat("HH:mm")
-        self._start_time_input.setTime(QTime(8, 0))
-        self._start_time_input.setMinimumTime(QTime(8, 0))
-        self._start_time_input.setMaximumTime(QTime(17, 0))
+        self._start_time_input.setTime(TIME_START)
+        self._start_time_input.setMinimumTime(TIME_START)
+        self._start_time_input.setMaximumTime(TIME_END)
         self._start_time_input.setMaximumWidth(80)
         form_layout.addRow(QLabel("Start:"), self._start_time_input)
 
         self._end_time_input = TimeEdit()
         self._end_time_input.setDisplayFormat("HH:mm")
-        self._end_time_input.setTime(QTime(9, 0))
-        self._end_time_input.setMinimumTime(QTime(8, 0))
-        self._end_time_input.setMaximumTime(QTime(17, 0))
+        self._end_time_input.setTime(TIME_END)
+        self._end_time_input.setMinimumTime(TIME_START)
+        self._end_time_input.setMaximumTime(TIME_END)
         self._end_time_input.setMaximumWidth(80)
         form_layout.addRow(QLabel("Ende:"), self._end_time_input)
 
@@ -57,7 +57,7 @@ class NewTimeslotDialog(QDialog):
         form_layout.addRow(QLabel("Min. Personen:"), self._min_people_input)
 
         self._max_people_input = QSpinBox()
-        self._max_people_input.setRange(0, 50)
+        self._max_people_input.setRange(1, 50)
         self._max_people_input.setValue(1)
         self._max_people_input.setMaximumWidth(80)
         form_layout.addRow(QLabel("Max. Personen:"), self._max_people_input)
