@@ -40,11 +40,14 @@ class ScheduleWidget(QWidget):
         self._row_height = self._font.pointSize() + 12
         self._header_height = int(self._row_height * 1.4)
 
-        self._tasks: list[tuple[ID, Task]] = []
-        self._assignments: list[tuple[ID, Assignment]] = []
-        self._employees: list[tuple[ID, Employee]] = []
+        self._tasks: dict[ID, Task] = {}
+        self._assignments: dict[ID, Assignment] = {}
+        self._employees: dict[ID, Employee] = {}
 
-        self.task_id_to_row_map: dict[ID, int] = {}
+        self._row_task_ids: list[ID] = []
+        self._task_id_to_start_row: dict[ID, int] = {}
+
+        self._assignment_regions: dict[ID, QRect] = {}
 
         self._current_employee_id = -1
 
@@ -52,7 +55,8 @@ class ScheduleWidget(QWidget):
 
         self._is_dragging = False
         self._drag_start_pos = QPoint(0, 0)
-        self._drag_task_row: int = 0
+        self._drag_row: int = 0
+        self._drag_task_id: ID = 0
         self._ghost_rect: QRect | None = None
 
         self.update()
@@ -86,10 +90,11 @@ class ScheduleWidget(QWidget):
         ):
 
             row = int((event.pos().y() - self._header_height) / self._row_height)
-            if row < len(self._tasks):
+            if row < len(self._row_task_ids):
                 self._is_dragging = True
                 self._drag_start_pos = event.pos()
                 self._drag_task_row = row
+                self._drag_task_id = self._row_task_ids[row]
                 event.accept()
 
     @override
@@ -112,10 +117,10 @@ class ScheduleWidget(QWidget):
             snapped_start, snapped_end = snapped_end, snapped_start
 
         cropped_timespan = self._crop_to_task_timespan(
-            timespan=Timespan(snapped_start, snapped_end), task=self._tasks[self._drag_task_row][1]
+            timespan=Timespan(snapped_start, snapped_end), task=self._tasks[self._drag_task_id]
         )
         if cropped_timespan:
-            self._ghost_rect = self._get_rect_for_task_timespan(task_row=self._drag_task_row, timespan=cropped_timespan)
+            self._ghost_rect = self._get_rect_for_timespan(start_row=self._drag_task_row, timespan=cropped_timespan)
         else:
             self._ghost_rect = None
 
@@ -141,13 +146,13 @@ class ScheduleWidget(QWidget):
         if snapped_start > snapped_end:
             snapped_start, snapped_end = snapped_end, snapped_start
 
-        task_id, task = self._tasks[self._drag_task_row]
+        task = self._tasks[self._drag_task_id]
 
         cropped_timespan = self._crop_to_task_timespan(timespan=Timespan(snapped_start, snapped_end), task=task)
 
         if cropped_timespan is not None:
             self.assignment_created.emit(
-                task_id, self._current_employee_id, cropped_timespan.start, cropped_timespan.end
+                self._drag_task_id, self._current_employee_id, cropped_timespan.start, cropped_timespan.end
             )
 
         self._is_dragging = False
@@ -184,7 +189,7 @@ class ScheduleWidget(QWidget):
     def _crop_to_task_timespan(self, timespan: Timespan, task: Task) -> Timespan | None:
         start = timespan.start
         end = timespan.end
-        best_fitting_task_timespan = max(task.timespans, key=lambda span: span.overlap_minutes(timespan))
+        best_fitting_task_timespan = max(task.slots, key=lambda slot: slot.overlap_minutes(timespan))
 
         if best_fitting_task_timespan.overlap_minutes(timespan) < 15:
             return None
@@ -195,29 +200,57 @@ class ScheduleWidget(QWidget):
         return Timespan(cropped_start, cropped_end)
 
     def _assignment_at_point(self, pos: QPoint) -> ID | None:
-        for id, assignment in self._assignments:
-            task_row = self.task_id_to_row_map[assignment.task_id]
-            rect = self._get_rect_for_task_timespan(task_row=task_row, timespan=assignment.timespan)
+        for id, rect in self._assignment_regions.items():
             if rect.contains(pos):
                 return id
 
         return None
 
     def set_tasks(self, tasks: list[tuple[ID, Task]]) -> None:
-        self._tasks = tasks
+        self._tasks = dict(tasks)
         if not self._tasks:
             self._row_label_width = 20
         else:
-            self._row_label_width = max(self._font_metrics.horizontalAdvance(task.name) for _, task in self._tasks) + 20
-        self.task_id_to_row_map = {id: i for i, (id, _) in enumerate(self._tasks)}
+            self._row_label_width = (
+                max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
+            )
+
+        self._row_task_ids.clear()
+
+        current_row = 0
+        for task_id, task in self._tasks.items():
+            self._task_id_to_start_row[task_id] = current_row
+            concurrent_slots = task.max_concurrent
+
+            for _ in range(concurrent_slots):
+                self._row_task_ids.append(task_id)
+
+            current_row += concurrent_slots
+
         self.update()
 
     def set_employees(self, employees: list[tuple[ID, Employee]]) -> None:
-        self._employees = employees
+        self._employees = dict(employees)
         self.update()
 
     def set_assignments(self, assignments: list[tuple[ID, Assignment]]) -> None:
-        self._assignments = assignments
+        self._assignments = dict(assignments)
+        self._assignment_regions.clear()
+
+        for id, assignment in self._assignments.items():
+            competing_regions = []
+            for other_id, other_region in self._assignment_regions.items():
+                if assignment.timespan.overlaps(self._assignments[other_id].timespan):
+                    competing_regions.append(other_region)
+
+            row = self._task_id_to_start_row[assignment.task_id]
+            rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
+            while any(rect.intersects(other_region) for other_region in competing_regions):
+                row += 1
+                rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
+
+            self._assignment_regions[id] = rect
+
         self.update()
 
     @property
@@ -232,7 +265,7 @@ class ScheduleWidget(QWidget):
 
         # Grid background
         painter.fillRect(
-            self._row_label_width, self._header_height, self.grid_width, self.height(), self._color_palette.base()
+            self._row_label_width, self._header_height, self.grid_width, self.height(), self._color_palette.dark()
         )
 
         # Task labels and horizontal lines
@@ -242,17 +275,28 @@ class ScheduleWidget(QWidget):
         painter.drawLine(
             self._row_label_width, self._header_height, self._row_label_width + self.grid_width, self._header_height
         )
-        for i, (_, task) in enumerate(self._tasks):
-            rect = QRect(0, self._header_height + i * self._row_height, self._row_label_width, self._row_height)
+        current_row = 0
+        for task_id, task in self._tasks.items():
+            concurrent = task.max_concurrent
+            rect = QRect(
+                0,
+                self._header_height + current_row * self._row_height,
+                self._row_label_width,
+                self._row_height * concurrent,
+            )
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, task.name)
 
-            y_pos = self._header_height + (i + 1) * self._row_height
-            painter.drawLine(self._row_label_width, y_pos, self._row_label_width + self.grid_width, y_pos)
+            y_pos = self._header_height + (current_row + concurrent) * self._row_height
+            painter.drawLine(0, y_pos, self._row_label_width + self.grid_width, y_pos)
 
             # Empty slots
-            for timespan in task.timespans:
-                rect = self._get_rect_for_task_timespan(i, timespan)
-                painter.fillRect(rect, self._color_palette.mid())
+            for slot in task.slots:
+                rect = self._get_rect_for_timespan(
+                    start_row=self._task_id_to_start_row[task_id], num_rows=slot.max_people, timespan=slot
+                )
+                painter.fillRect(rect, self._color_palette.light())
+
+            current_row += concurrent
 
         # Time labels and vertical lines
         total_minutes = TIME_START.secsTo(TIME_END) / 60
@@ -271,26 +315,24 @@ class ScheduleWidget(QWidget):
         painter.restore()
 
     def draw_assignments(self, painter: QPainter):
-        for _, assignment in self._assignments:
-            task_row = self.task_id_to_row_map[assignment.task_id]
-
-            rect = self._get_rect_for_task_timespan(task_row, assignment.timespan)
-
+        for id, rect in self._assignment_regions.items():
             painter.save()
             rect_path = QPainterPath()
             rect_path.addRoundedRect(rect, 5, 5)
-            painter.fillPath(rect_path, employee_color(assignment.employee_id))
+            painter.fillPath(rect_path, employee_color(self._assignments[id].employee_id))
             painter.setPen(self._color_palette.text().color())
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._employees[assignment.employee_id][1].name)
+            painter.drawText(
+                rect, Qt.AlignmentFlag.AlignCenter, self._employees[self._assignments[id].employee_id].name
+            )
             painter.restore()
 
-    def _get_rect_for_task_timespan(self, task_row: int, timespan: Timespan) -> QRect:
+    def _get_rect_for_timespan(self, timespan: Timespan, start_row: int, num_rows: int = 1) -> QRect:
         day_minutes = TIME_START.secsTo(TIME_END) / 60
         minutes_from_start = TIME_START.secsTo(timespan.start) / 60
         duration_minutes = timespan.start.secsTo(timespan.end) / 60
         return QRect(
             self._row_label_width + int(minutes_from_start / day_minutes * self.grid_width) + 2,
-            self._header_height + task_row * self._row_height + 2,
+            self._header_height + start_row * self._row_height + 2,
             int(duration_minutes / day_minutes * self.grid_width) - 4,
-            self._row_height - 4,
+            num_rows * self._row_height - 4,
         )

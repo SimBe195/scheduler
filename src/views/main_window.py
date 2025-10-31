@@ -24,6 +24,7 @@ from src.assignment import Assignment
 from src.timespan import Timespan
 
 from .schedule_widget import ScheduleWidget
+from .employee_item_widget import EmployeeItemWidget
 from src.schedule_model import ScheduleModel
 from src.employee import employee_color
 from src.types import ID, Weekday
@@ -196,12 +197,29 @@ class MainWindow(QMainWindow):
         self._employee_list.currentItemChanged.connect(self.on_employee_selection_changed)
 
     def update_employee_list_widget(self) -> None:
+        current_id_item = self._employee_list.currentItem()
+        current_id = current_id_item.data(Qt.ItemDataRole.UserRole) if current_id_item else None
+
         self._employee_list.clear()
+
         for employee_id, employee in self._schedule_model.employee_manager.all():
-            item = QListWidgetItem(employee.name)
+            assignment_minutes = self._schedule_model.employee_assigned_minutes(employee_id)
+            total_minutes = employee.total_minutes
+
+            item_widget = EmployeeItemWidget(
+                name=employee.name,
+                assigned_minutes=assignment_minutes,
+                total_minutes=total_minutes,
+            )
+
+            item = QListWidgetItem(self._employee_list)
             item.setBackground(employee_color(employee_id))
             item.setData(Qt.ItemDataRole.UserRole, employee_id)
-            self._employee_list.addItem(item)
+            item.setSizeHint(item_widget.sizeHint())
+            self._employee_list.setItemWidget(item, item_widget)
+
+            if employee_id == current_id:
+                self._employee_list.setCurrentItem(item)
 
     def refresh_view_for_day(self, weekday: Weekday) -> None:
         view = self._schedule_views[weekday]
@@ -218,7 +236,7 @@ class MainWindow(QMainWindow):
         for weekday in Weekday:
             self.refresh_view_for_day(weekday)
 
-    def on_employee_selection_changed(self, current: QListWidgetItem, previous: QListWidgetItem) -> None:
+    def on_employee_selection_changed(self, current: QListWidgetItem, _: QListWidgetItem) -> None:
         current_employee_id = current.data(Qt.ItemDataRole.UserRole)
         for view in self._schedule_views.values():
             view.set_current_employee_id(current_employee_id)
@@ -233,7 +251,9 @@ class MainWindow(QMainWindow):
             timespan=Timespan(start=start_time, end=end_time),
         )
 
-        self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.add(new_assignment)
+        daily_schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
+        if daily_schedule.assignment_is_possible(new_assignment):
+            daily_schedule.assignment_manager.add(new_assignment)
         self.refresh_view_for_day(weekday=weekday)
 
     def on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:

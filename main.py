@@ -2,7 +2,7 @@ import sys
 from PySide6.QtCore import QTime
 from PySide6.QtWidgets import QApplication
 from src import database
-from src.timespan import Timespan
+from src.timespan import GroupTimespan
 from src.views.main_window import MainWindow
 from src.employee import Employee
 from src.task import Task
@@ -19,23 +19,24 @@ def main():
 
     schedule_model = ScheduleModel()
 
-    schedule_model.employee_manager.add(Employee(name="Anne", total_hours=20))
-    schedule_model.employee_manager.add(Employee(name="Bob", total_hours=15))
+    schedule_model.employee_manager.add(Employee(name="Anne", total_minutes=20 * 60))
+    schedule_model.employee_manager.add(Employee(name="Bob", total_minutes=15 * 60))
 
     schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager.add(
         Task(
             name="Schulhof",
-            timespans=[
-                Timespan(start=QTime(10, 0), end=QTime(12, 0)),
-                Timespan(start=QTime(13, 0), end=QTime(16, 30)),
+            slots=[
+                GroupTimespan(start=QTime(10, 0), end=QTime(12, 0), min_people=1, max_people=3),
+                GroupTimespan(start=QTime(13, 0), end=QTime(15, 30), min_people=1, max_people=3),
+                GroupTimespan(start=QTime(15, 30), end=QTime(16, 30), min_people=1, max_people=2),
             ],
         )
     )
     schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager.add(
         Task(
             name="Mensa",
-            timespans=[
-                Timespan(start=QTime(12, 0), end=QTime(14, 0)),
+            slots=[
+                GroupTimespan(start=QTime(12, 0), end=QTime(14, 0), min_people=1, max_people=1),
             ],
         )
     )

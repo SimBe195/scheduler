@@ -8,7 +8,7 @@ from .types import ID
 @dataclass
 class Employee:
     name: str
-    total_hours: int
+    total_minutes: int
 
 
 def employee_color(employee_id: ID) -> QColor:
