@@ -1,11 +1,21 @@
 from typing import override
 from PySide6.QtCore import QPoint, QRect, QTime, Qt, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QMouseEvent, QPaintEvent, QPainter, QPainterPath, QPalette
-from PySide6.QtWidgets import QWidget
-from src.employee import Employee, EmployeeId, employee_color
-from src.task import Task, TaskId
+from PySide6.QtGui import (
+    QContextMenuEvent,
+    QFont,
+    QFontMetrics,
+    QMouseEvent,
+    QPaintEvent,
+    QPainter,
+    QPainterPath,
+    QPalette,
+)
+from PySide6.QtWidgets import QMenu, QWidget
+from src.employee import Employee, employee_color
+from src.task import Task
 from src.timespan import Timespan
 from src.assignment import Assignment
+from src.types import ID
 
 TIME_START = QTime(8, 0)
 TIME_END = QTime(17, 0)
@@ -14,16 +24,14 @@ TIME_INTERVAL_MINUTES = 30
 
 class ScheduleWidget(QWidget):
 
-    assignment_created = Signal(TaskId, EmployeeId, QTime, QTime)
+    assignment_created = Signal(ID, ID, QTime, QTime)
+    assignment_deleted = Signal(ID)
 
     def __init__(
         self,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._tasks: list[tuple[TaskId, Task]] = []
-        self._assignments = []
-
         self._font = QFont()
         self._font_metrics = QFontMetrics(self._font)
         self._color_palette = QPalette()
@@ -32,9 +40,11 @@ class ScheduleWidget(QWidget):
         self._row_height = self._font.pointSize() + 12
         self._header_height = int(self._row_height * 1.4)
 
-        self._tasks: list[tuple[TaskId, Task]] = []
-        self._assignments: list[Assignment] = []
-        self._employees: dict[EmployeeId, Employee] = {}
+        self._tasks: list[tuple[ID, Task]] = []
+        self._assignments: list[tuple[ID, Assignment]] = []
+        self._employees: list[tuple[ID, Employee]] = []
+
+        self.task_id_to_row_map: dict[ID, int] = {}
 
         self._current_employee_id = -1
 
@@ -47,7 +57,7 @@ class ScheduleWidget(QWidget):
 
         self.update()
 
-    def set_current_employee_id(self, employee_id: EmployeeId) -> None:
+    def set_current_employee_id(self, employee_id: ID) -> None:
         self._current_employee_id = employee_id
 
     @override
@@ -101,9 +111,14 @@ class ScheduleWidget(QWidget):
         if snapped_start > snapped_end:
             snapped_start, snapped_end = snapped_end, snapped_start
 
-        self._ghost_rect = self._get_rect_for_task_timespan(
-            task_row=self._drag_task_row, timespan=Timespan(snapped_start, snapped_end)
+        cropped_timespan = self._crop_to_task_timespan(
+            timespan=Timespan(snapped_start, snapped_end), task=self._tasks[self._drag_task_row][1]
         )
+        if cropped_timespan:
+            self._ghost_rect = self._get_rect_for_task_timespan(task_row=self._drag_task_row, timespan=cropped_timespan)
+        else:
+            self._ghost_rect = None
+
         self.update()
         event.accept()
 
@@ -126,12 +141,30 @@ class ScheduleWidget(QWidget):
         if snapped_start > snapped_end:
             snapped_start, snapped_end = snapped_end, snapped_start
 
-        task_id, _ = self._tasks[self._drag_task_row]
+        task_id, task = self._tasks[self._drag_task_row]
 
-        self.assignment_created.emit(task_id, self._current_employee_id, snapped_start, snapped_end)
+        cropped_timespan = self._crop_to_task_timespan(timespan=Timespan(snapped_start, snapped_end), task=task)
+
+        if cropped_timespan is not None:
+            self.assignment_created.emit(
+                task_id, self._current_employee_id, cropped_timespan.start, cropped_timespan.end
+            )
 
         self._is_dragging = False
         self._ghost_rect = None
+
+    @override
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        assignment_id = self._assignment_at_point(event.pos())
+        if assignment_id is None:
+            super().contextMenuEvent(event)
+            return
+
+        menu = QMenu(self)
+        delete_action = menu.addAction("Löschen")
+        delete_action.triggered.connect(lambda: self.assignment_deleted.emit(assignment_id))
+        menu.exec(event.globalPos())
+        event.accept()
 
     def _time_from_x(self, x: int) -> QTime:
         day_minutes = TIME_START.secsTo(TIME_END) / 60
@@ -148,19 +181,42 @@ class ScheduleWidget(QWidget):
 
         return QTime(snapped_minutes // 60, snapped_minutes % 60)
 
-    def set_tasks(self, tasks: list[tuple[TaskId, Task]]) -> None:
+    def _crop_to_task_timespan(self, timespan: Timespan, task: Task) -> Timespan | None:
+        start = timespan.start
+        end = timespan.end
+        best_fitting_task_timespan = max(task.timespans, key=lambda span: span.overlap_minutes(timespan))
+
+        if best_fitting_task_timespan.overlap_minutes(timespan) < 15:
+            return None
+
+        cropped_start = max(start, best_fitting_task_timespan.start)
+        cropped_end = min(end, best_fitting_task_timespan.end)
+
+        return Timespan(cropped_start, cropped_end)
+
+    def _assignment_at_point(self, pos: QPoint) -> ID | None:
+        for id, assignment in self._assignments:
+            task_row = self.task_id_to_row_map[assignment.task_id]
+            rect = self._get_rect_for_task_timespan(task_row=task_row, timespan=assignment.timespan)
+            if rect.contains(pos):
+                return id
+
+        return None
+
+    def set_tasks(self, tasks: list[tuple[ID, Task]]) -> None:
         self._tasks = tasks
         if not self._tasks:
             self._row_label_width = 20
         else:
             self._row_label_width = max(self._font_metrics.horizontalAdvance(task.name) for _, task in self._tasks) + 20
+        self.task_id_to_row_map = {id: i for i, (id, _) in enumerate(self._tasks)}
         self.update()
 
-    def set_employees(self, employees: dict[EmployeeId, Employee]) -> None:
+    def set_employees(self, employees: list[tuple[ID, Employee]]) -> None:
         self._employees = employees
         self.update()
 
-    def set_assignments(self, assignments: list[Assignment]) -> None:
+    def set_assignments(self, assignments: list[tuple[ID, Assignment]]) -> None:
         self._assignments = assignments
         self.update()
 
@@ -194,7 +250,7 @@ class ScheduleWidget(QWidget):
             painter.drawLine(self._row_label_width, y_pos, self._row_label_width + self.grid_width, y_pos)
 
             # Empty slots
-            for timespan in task.timeslots:
+            for timespan in task.timespans:
                 rect = self._get_rect_for_task_timespan(i, timespan)
                 painter.fillRect(rect, self._color_palette.mid())
 
@@ -215,10 +271,8 @@ class ScheduleWidget(QWidget):
         painter.restore()
 
     def draw_assignments(self, painter: QPainter):
-        task_id_to_row_map = {id: i for i, (id, _) in enumerate(self._tasks)}
-
-        for assignment in self._assignments:
-            task_row = task_id_to_row_map[assignment.task_id]
+        for _, assignment in self._assignments:
+            task_row = self.task_id_to_row_map[assignment.task_id]
 
             rect = self._get_rect_for_task_timespan(task_row, assignment.timespan)
 
@@ -227,7 +281,7 @@ class ScheduleWidget(QWidget):
             rect_path.addRoundedRect(rect, 5, 5)
             painter.fillPath(rect_path, employee_color(assignment.employee_id))
             painter.setPen(self._color_palette.text().color())
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._employees[assignment.employee_id].name)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._employees[assignment.employee_id][1].name)
             painter.restore()
 
     def _get_rect_for_task_timespan(self, task_row: int, timespan: Timespan) -> QRect:

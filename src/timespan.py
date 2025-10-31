@@ -7,3 +7,12 @@ from PySide6.QtCore import QTime
 class Timespan:
     start: QTime
     end: QTime
+
+    def contains(self, time: QTime) -> bool:
+        return self.start <= time < self.end
+
+    def overlap_minutes(self, other: "Timespan") -> float:
+        return max(self.start, other.start).secsTo(min(self.end, other.end)) / 60
+
+    def __lt__(self, other: "Timespan") -> bool:
+        return self.start < other.start

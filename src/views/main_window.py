@@ -21,12 +21,12 @@ from PySide6.QtWidgets import (
 )
 
 from src.assignment import Assignment
-from src.task import TaskId
 from src.timespan import Timespan
 
 from .schedule_widget import ScheduleWidget
 from src.schedule_model import ScheduleModel, Weekday
-from src.employee import employee_color, EmployeeId
+from src.employee import employee_color
+from src.types import ID
 
 
 class MainWindow(QMainWindow):
@@ -194,6 +194,9 @@ class MainWindow(QMainWindow):
         self._monday_schedule_view.assignment_created.connect(
             functools.partial(self.on_assignment_created, Weekday.MONDAY)
         )
+        self._monday_schedule_view.assignment_deleted.connect(
+            functools.partial(self.on_assignment_deleted, Weekday.MONDAY)
+        )
         self._monday_layout.addWidget(self._monday_schedule_view)
         self._tab_monday.setLayout(self._monday_layout)
 
@@ -203,6 +206,9 @@ class MainWindow(QMainWindow):
         self._tuesday_schedule_view.setObjectName("tuesday_schedule_view")
         self._tuesday_schedule_view.assignment_created.connect(
             functools.partial(self.on_assignment_created, Weekday.TUESDAY)
+        )
+        self._tuesday_schedule_view.assignment_deleted.connect(
+            functools.partial(self.on_assignment_deleted, Weekday.TUESDAY)
         )
         self._tuesday_layout.addWidget(self._tuesday_schedule_view)
         self._tab_tuesday.setLayout(self._tuesday_layout)
@@ -214,6 +220,9 @@ class MainWindow(QMainWindow):
         self._wednesday_schedule_view.assignment_created.connect(
             functools.partial(self.on_assignment_created, Weekday.WEDNESDAY)
         )
+        self._wednesday_schedule_view.assignment_deleted.connect(
+            functools.partial(self.on_assignment_deleted, Weekday.WEDNESDAY)
+        )
         self._wednesday_layout.addWidget(self._wednesday_schedule_view)
         self._tab_wednesday.setLayout(self._wednesday_layout)
 
@@ -223,6 +232,9 @@ class MainWindow(QMainWindow):
         self._thursday_schedule_view.setObjectName("thursday_schedule_view")
         self._thursday_schedule_view.assignment_created.connect(
             functools.partial(self.on_assignment_created, Weekday.THURSDAY)
+        )
+        self._thursday_schedule_view.assignment_deleted.connect(
+            functools.partial(self.on_assignment_deleted, Weekday.THURSDAY)
         )
         self._thursday_layout.addWidget(self._thursday_schedule_view)
         self._tab_thursday.setLayout(self._thursday_layout)
@@ -234,6 +246,9 @@ class MainWindow(QMainWindow):
         self._friday_schedule_view.assignment_created.connect(
             functools.partial(self.on_assignment_created, Weekday.FRIDAY)
         )
+        self._friday_schedule_view.assignment_deleted.connect(
+            functools.partial(self.on_assignment_deleted, Weekday.FRIDAY)
+        )
         self._friday_layout.addWidget(self._friday_schedule_view)
         self._tab_friday.setLayout(self._friday_layout)
 
@@ -241,7 +256,7 @@ class MainWindow(QMainWindow):
 
     def update_employee_list_widget(self) -> None:
         self._employee_list.clear()
-        for employee_id, employee in self._schedule_model.employee_manager.all_employees():
+        for employee_id, employee in self._schedule_model.employee_manager.all():
             item = QListWidgetItem(employee.name)
             item.setBackground(employee_color(employee_id))
             item.setData(Qt.ItemDataRole.UserRole, employee_id)
@@ -256,12 +271,11 @@ class MainWindow(QMainWindow):
             Weekday.FRIDAY: self._friday_schedule_view,
         }[weekday]
 
-        all_employees = dict(self._schedule_model.employee_manager.all_employees())
-        view.set_employees(all_employees)
+        view.set_employees(self._schedule_model.employee_manager.all())
 
         schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
-        view.set_tasks(schedule.task_manager.all_tasks())
-        view.set_assignments(schedule.assignments)
+        view.set_tasks(schedule.task_manager.all())
+        view.set_assignments(schedule.assignment_manager.all())
 
     def refresh_all_views(self) -> None:
         self.update_employee_list_widget()
@@ -278,7 +292,7 @@ class MainWindow(QMainWindow):
         self._friday_schedule_view.set_current_employee_id(current_employee_id)
 
     def on_assignment_created(
-        self, weekday: Weekday, task_id: TaskId, employee_id: EmployeeId, start_time: QTime, end_time: QTime
+        self, weekday: Weekday, task_id: ID, employee_id: ID, start_time: QTime, end_time: QTime
     ) -> None:
 
         new_assignment = Assignment(
@@ -287,5 +301,9 @@ class MainWindow(QMainWindow):
             timespan=Timespan(start=start_time, end=end_time),
         )
 
-        self._schedule_model.get_daily_schedule(weekday=weekday).assignments.append(new_assignment)
+        self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.add(new_assignment)
+        self.refresh_view_for_day(weekday=weekday)
+
+    def on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
+        self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.delete(assignment_id)
         self.refresh_view_for_day(weekday=weekday)
