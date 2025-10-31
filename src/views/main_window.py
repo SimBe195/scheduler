@@ -2,6 +2,7 @@ import functools
 
 from PySide6.QtCore import QMetaObject, QRect, QSize, Qt, QTime
 from PySide6.QtGui import (
+    QColor,
     QFont,
 )
 from PySide6.QtWidgets import (
@@ -29,6 +30,7 @@ from src.employee import employee_color
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import ID, Weekday
+from src.warnings import SEVERITY_MAP, Severity
 from .time_header_widget import TimeHeaderWidget
 from .new_task_dialog import NewTaskDialog
 
@@ -50,6 +52,7 @@ class MainWindow(QMainWindow):
         self._translate_ui()
         self._connect_signals()
 
+        self.refresh_warnings()
         self.refresh_all_views()
 
     def _setup_ui(self):
@@ -157,6 +160,7 @@ class MainWindow(QMainWindow):
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
         sizePolicy1.setHeightForWidth(self._warning_list.sizePolicy().hasHeightForWidth())
+        self._warning_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self._warning_list.setSizePolicy(sizePolicy1)
 
         self._warning_layout.addWidget(self._warning_list)
@@ -206,15 +210,8 @@ class MainWindow(QMainWindow):
         self._employee_label.setText("Mitarbeiter")
         self._create_employee_button.setText("+")
         self._remove_employee_button.setText("-")
-        self._day_selection.setTabText(self._day_selection.indexOf(self._weekday_widgets[Weekday.MONDAY]), "Montag")
-        self._day_selection.setTabText(self._day_selection.indexOf(self._weekday_widgets[Weekday.TUESDAY]), "Dienstag")
-        self._day_selection.setTabText(
-            self._day_selection.indexOf(self._weekday_widgets[Weekday.WEDNESDAY]), "Mittwoch"
-        )
-        self._day_selection.setTabText(
-            self._day_selection.indexOf(self._weekday_widgets[Weekday.THURSDAY]), "Donnerstag"
-        )
-        self._day_selection.setTabText(self._day_selection.indexOf(self._weekday_widgets[Weekday.FRIDAY]), "Freitag")
+        for weekday in Weekday:
+            self._day_selection.setTabText(self._day_selection.indexOf(self._weekday_widgets[weekday]), weekday.value)
         self._warning_label.setText("Warnungen")
 
     def _connect_signals(self) -> None:
@@ -253,6 +250,38 @@ class MainWindow(QMainWindow):
 
             if employee_id == current_id:
                 self._employee_list.setCurrentItem(item)
+
+    def refresh_warnings(self) -> None:
+        self._warning_list.clear()
+
+        warnings = self._schedule_model.compute_warnings()
+
+        if not warnings:
+            self._warning_list.addItem(QListWidgetItem("Keine Warnungen!"))
+            return
+
+        def color_for(sev: Severity) -> QColor:
+            if sev == Severity.INFO:
+                return QColor(90, 90, 90)
+            elif sev == Severity.WARNING:
+                return QColor(220, 140, 0)
+            elif sev == Severity.ERROR:
+                return QColor(200, 0, 0)
+
+        def symbol_for(sev: Severity) -> str:
+            if sev == Severity.INFO:
+                return "ℹ️"
+            elif sev == Severity.WARNING:
+                return "⚠️"
+            elif sev == Severity.ERROR:
+                return "❌"
+
+        for warning in warnings:
+            severity = SEVERITY_MAP[warning.warning_type]
+            item = QListWidgetItem(f"{symbol_for(severity)} {warning.message}")
+            item.setForeground(color_for(severity))
+
+            self._warning_list.addItem(item)
 
     def refresh_view_for_day(self, weekday: Weekday) -> None:
         view = self._schedule_views[weekday]
@@ -302,11 +331,13 @@ class MainWindow(QMainWindow):
         if daily_schedule.assignment_is_possible(new_assignment):
             daily_schedule.assignment_manager.add(new_assignment)
         self.update_employee_list_widget()
+        self.refresh_warnings()
         self.refresh_view_for_day(weekday=weekday)
 
     def on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
         self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.delete(assignment_id)
         self.update_employee_list_widget()
+        self.refresh_warnings()
         self.refresh_view_for_day(weekday=weekday)
 
     def on_new_employee_clicked(self) -> None:
@@ -314,6 +345,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._schedule_model.employee_manager.add(dialog.get_employee())
             self.update_employee_list_widget()
+            self.refresh_warnings()
 
     def on_remove_employee_clicked(self) -> None:
         current_item = self._employee_list.currentItem()
@@ -331,6 +363,8 @@ class MainWindow(QMainWindow):
             for id in removed_assignments:
                 daily_schedule.assignment_manager.delete(id)
         self._employee_list.takeItem(index)
+
+        self.refresh_warnings()
         self.refresh_all_views()
 
     def on_new_task_clicked(self) -> None:
@@ -341,4 +375,5 @@ class MainWindow(QMainWindow):
             current_day = list(Weekday)[self._day_selection.currentIndex()]
             self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.add(task)
 
+            self.refresh_warnings()
             self.refresh_view_for_day(current_day)

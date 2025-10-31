@@ -1,11 +1,11 @@
-from enum import Enum, auto
+from enum import Enum
 
 ID = int
 
 
 class Weekday(Enum):
-    MONDAY = auto()
-    TUESDAY = auto()
-    WEDNESDAY = auto()
-    THURSDAY = auto()
-    FRIDAY = auto()
+    MONDAY = "Montag"
+    TUESDAY = "Dienstag"
+    WEDNESDAY = "Mittwoch"
+    THURSDAY = "Donnerstag"
+    FRIDAY = "Freitag"

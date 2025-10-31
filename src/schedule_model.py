@@ -1,8 +1,11 @@
+from PySide6.QtCore import QTime
+from .timespan import Timespan
 from .assignment import Assignment
 from .employee import Employee
 from .manager import Manager
 from .task import Task
 from .types import ID, Weekday
+from .warnings import ScheduleWarning, WarningType
 
 
 class DailySchedule:
@@ -64,3 +67,134 @@ class ScheduleModel:
 
     def get_daily_schedule(self, weekday: Weekday) -> DailySchedule:
         return self.daily_schedules[weekday]
+
+    def compute_warnings(self) -> list[ScheduleWarning]:
+        warnings = []
+
+        for employee_id, employee in self.employee_manager.all():
+            assigned_minutes = self.employee_assigned_minutes(employee_id)
+            delta = assigned_minutes - employee.total_minutes
+
+            if delta < 0:
+                warnings.append(
+                    ScheduleWarning(
+                        warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
+                        message=f'Mitarbeiter "{employee.name}" unterschreitet die Soll-Stunden-Zahl um {(-delta)//60:02d}:{(-delta)%60:02d} Stunden.',
+                    )
+                )
+            elif delta > 0:
+                warnings.append(
+                    ScheduleWarning(
+                        warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
+                        message=f'Mitarbeiter "{employee.name}" überschreitet die Soll-Stunden-Zahl um {delta//60:02d}:{delta%60:02d} Stunden.',
+                    )
+                )
+
+        for weekday, daily_schedule in self.daily_schedules.items():
+            task_assigns: dict[ID, list[ID]] = {}
+            employee_assigns: dict[ID, list[ID]] = {}
+
+            for assignment_id, assignment in daily_schedule.assignment_manager.all():
+                task_assigns.setdefault(assignment.task_id, []).append(assignment_id)
+                employee_assigns.setdefault(assignment.employee_id, []).append(assignment_id)
+
+            for task_id, task in daily_schedule.task_manager.all():
+                for slot in task.slots:
+                    if slot.min_people <= 0:
+                        continue
+
+                    understaffed_timespans: list[Timespan] = []
+                    curr_span_start: QTime | None = None
+                    curr_time = slot.start
+                    while curr_time < slot.end:
+                        assigns_at_time = 0
+                        for assignment_id in task_assigns.get(task_id, []):
+                            assignment = daily_schedule.assignment_manager.get(assignment_id)
+                            if assignment.timespan.contains(curr_time):
+                                assigns_at_time += 1
+
+                        if assigns_at_time < slot.min_people:
+                            if curr_span_start is None:
+                                curr_span_start = curr_time
+                        else:
+                            if curr_span_start is not None:
+                                understaffed_timespans.append(Timespan(curr_span_start, curr_time))
+                                curr_span_start = None
+
+                        curr_time = curr_time.addSecs(60 * 5)
+
+                    if curr_span_start is not None:
+                        understaffed_timespans.append(Timespan(curr_span_start, curr_time))
+
+                    for span in understaffed_timespans:
+                        warnings.append(
+                            ScheduleWarning(
+                                warning_type=WarningType.SLOT_UNDERSTAFFED,
+                                message=f"Aufgabe \"{task.name}\" am {weekday.value} ist von {span.start.toString('HH:mm')} bis {span.end.toString('HH:mm')} unterbesetzt.",
+                            )
+                        )
+
+            for employee_id, employee in self.employee_manager.all():
+                if employee_id not in employee_assigns:
+                    continue
+
+                assignments = list(daily_schedule.assignment_manager.get(id) for id in employee_assigns[employee_id])
+                assignments.sort(key=lambda assign: assign.timespan.start)
+
+                runs: list[Timespan] = []
+                breaks: list[Timespan] = []
+
+                curr_run_start = assignments[0].timespan.start
+                curr_run_end = assignments[0].timespan.end
+
+                for assignment in assignments[1:]:
+                    if assignment.timespan.start < curr_run_end:
+                        warnings.append(
+                            ScheduleWarning(
+                                warning_type=WarningType.EMPLOYEE_DUAL_ASSIGNED,
+                                message=f"Mitarbeiter \"{employee.name}\" hat von {assignment.timespan.start.toString('HH:mm')} bis {curr_run_end.toString('HH:mm')} zwei Aufgaben gleichzeitig zugewiesen.",
+                            )
+                        )
+                    elif assignment.timespan.start > curr_run_end:
+                        runs.append(Timespan(curr_run_start, curr_run_end))
+                        breaks.append(Timespan(curr_run_end, assignment.timespan.start))
+                        curr_run_start = assignment.timespan.start
+                    curr_run_end = assignment.timespan.end
+
+                runs.append(Timespan(curr_run_start, curr_run_end))
+
+                for run in runs:
+                    if run.total_minutes() > 6 * 60:
+                        warnings.append(
+                            ScheduleWarning(
+                                warning_type=WarningType.NO_BREAK,
+                                message=f"Mitarbeiter \"{employee.name}\" arbeitet am {weekday.value} von {run.start.toString('HH:mm')} bis {run.end.toString('HH:mm')} ohne Pause.",
+                            )
+                        )
+
+                    if run.total_minutes() <= 60:
+                        warnings.append(
+                            ScheduleWarning(
+                                warning_type=WarningType.SHORT_WORKTIME,
+                                message=f"Mitarbeiter \"{employee.name}\" hat am {weekday.value} einen kurzen Arbeitsabschnitt von {run.start.toString('HH:mm')} bis {run.end.toString('HH:mm')}.",
+                            )
+                        )
+
+                if len(breaks) > 1:
+                    warnings.append(
+                        ScheduleWarning(
+                            warning_type=WarningType.MULTIPLE_BREAKS,
+                            message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} {len(breaks)} Pausen.',
+                        )
+                    )
+
+                for break_span in breaks:
+                    if break_span.total_minutes() > 30:
+                        warnings.append(
+                            ScheduleWarning(
+                                warning_type=WarningType.MULTIPLE_BREAKS,
+                                message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} eine Pause mit einer Dauer von {break_span.total_minutes()} Minuten.',
+                            )
+                        )
+
+        return warnings
