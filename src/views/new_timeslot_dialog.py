@@ -1,29 +1,18 @@
-from typing import override
-
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
-    QDateTimeEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QLabel,
     QSpinBox,
-    QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from src.timespan import GroupTimespan
-from .schedule_widget import TIME_START, TIME_END
 
-
-class TimeEdit(QTimeEdit):
-    @override
-    def stepBy(self, steps: int) -> None:
-        if self.currentSection() == QDateTimeEdit.Section.MinuteSection:
-            self.setTime(self.time().addSecs(steps * 60 * 5))
-            return
-        return super().stepBy(steps)
+from .schedule_widget import TIME_END, TIME_START
+from .time_edit_widget import TimeEditWidget
 
 
 class NewTimeslotDialog(QDialog):
@@ -34,7 +23,7 @@ class NewTimeslotDialog(QDialog):
         main_layout = QVBoxLayout(self)
         form_layout = QFormLayout()
 
-        self._start_time_input = TimeEdit()
+        self._start_time_input = TimeEditWidget()
         self._start_time_input.setDisplayFormat("HH:mm")
         self._start_time_input.setTime(TIME_START)
         self._start_time_input.setMinimumTime(TIME_START)
@@ -42,7 +31,7 @@ class NewTimeslotDialog(QDialog):
         self._start_time_input.setMaximumWidth(80)
         form_layout.addRow(QLabel("Start:"), self._start_time_input)
 
-        self._end_time_input = TimeEdit()
+        self._end_time_input = TimeEditWidget()
         self._end_time_input.setDisplayFormat("HH:mm")
         self._end_time_input.setTime(TIME_END)
         self._end_time_input.setMinimumTime(TIME_START)

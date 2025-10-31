@@ -10,12 +10,13 @@ from PySide6.QtGui import (
     QPainterPath,
     QPalette,
 )
-from PySide6.QtWidgets import QMenu, QSizePolicy, QWidget
+from PySide6.QtWidgets import QDialog, QMenu, QSizePolicy, QWidget
 from src.employee import Employee, employee_color
 from src.task import Task
 from src.timespan import Timespan
 from src.assignment import Assignment
 from src.types import ID
+from .edit_assignment_dialog import EditAssignmentDialog
 
 TIME_START = QTime(7, 30)
 TIME_END = QTime(17, 0)
@@ -167,12 +168,39 @@ class ScheduleWidget(QWidget):
         if assignment_id is None:
             super().contextMenuEvent(event)
             return
+        assignment = self._assignments[assignment_id]
 
         menu = QMenu(self)
+        edit_action = menu.addAction("Bearbeiten")
         delete_action = menu.addAction("Löschen")
-        delete_action.triggered.connect(lambda: self.assignment_deleted.emit(assignment_id))
-        menu.exec(event.globalPos())
-        event.accept()
+
+        chosen = menu.exec(event.globalPos())
+        if chosen is edit_action:
+            task = self._tasks[assignment.task_id]
+            for slot in task.slots:
+                if not slot.overlaps(assignment.timespan):
+                    continue
+                dialog = EditAssignmentDialog(
+                    employee_name=self._employees[assignment.employee_id].name,
+                    task_name=self._tasks[assignment.task_id].name,
+                    slot=slot,
+                    start=assignment.timespan.start,
+                    end=assignment.timespan.end,
+                )
+                if dialog.exec() == QDialog.DialogCode.Accepted:
+                    timespan = dialog.get_timespan()
+                    self.assignment_deleted.emit(assignment_id)
+                    self.assignment_created.emit(
+                        assignment.task_id, assignment.employee_id, timespan.start, timespan.end
+                    )
+                event.accept()
+                return
+        if chosen is delete_action:
+            self.assignment_deleted.emit(assignment_id)
+            event.accept()
+            return
+
+        event.ignore()
 
     def _content_height(self) -> int:
         return max(1, len(self._row_task_ids)) * self.row_height
