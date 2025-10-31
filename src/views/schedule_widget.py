@@ -188,7 +188,7 @@ class ScheduleWidget(QWidget):
 
     def _snap_time(self, time: QTime) -> QTime:
         total_minutes = time.hour() * 60 + time.minute()
-        snapped_minutes = round(total_minutes / 15) * 15
+        snapped_minutes = round(total_minutes / 5) * 5
 
         return QTime(snapped_minutes // 60, snapped_minutes % 60)
 
@@ -319,13 +319,19 @@ class ScheduleWidget(QWidget):
 
     def draw_assignments(self, painter: QPainter):
         for id, rect in self._assignment_regions.items():
+            assignment = self._assignments[id]
             painter.save()
             rect_path = QPainterPath()
             rect_path.addRoundedRect(rect, 5, 5)
-            painter.fillPath(rect_path, employee_color(self._assignments[id].employee_id))
+            painter.fillPath(rect_path, employee_color(assignment.employee_id))
             painter.setPen(self.color_palette.text().color())
+            font = painter.font()
+            font.setPointSize(9)
+            painter.setFont(font)
             painter.drawText(
-                rect, Qt.AlignmentFlag.AlignCenter, self._employees[self._assignments[id].employee_id].name
+                rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f" {self._employees[assignment.employee_id].name} ({assignment.timespan.start.toString('HH:mm')} - {assignment.timespan.end.toString('HH:mm')})",
             )
             painter.restore()
 
