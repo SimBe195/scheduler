@@ -1,7 +1,8 @@
 from enum import Enum, auto
-from .employee import EmployeeManager
+from .employee import Employee
 from .assignment import Assignment
-from .task import TaskManager
+from .task import Task
+from .manager import Manager
 
 
 class Weekday(Enum):
@@ -14,13 +15,13 @@ class Weekday(Enum):
 
 class DailySchedule:
     def __init__(self):
-        self.task_manager = TaskManager()
-        self.assignments: list[Assignment] = []
+        self.task_manager = Manager[Task]()
+        self.assignment_manager = Manager[Assignment]()
 
 
 class ScheduleModel:
     def __init__(self):
-        self.employee_manager = EmployeeManager()
+        self.employee_manager = Manager[Employee]()
         self.daily_schedules = {
             Weekday.MONDAY: DailySchedule(),
             Weekday.TUESDAY: DailySchedule(),

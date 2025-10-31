@@ -2,7 +2,6 @@ import sys
 from PySide6.QtCore import QTime
 from PySide6.QtWidgets import QApplication
 from src import database
-from src.assignment import Assignment
 from src.timespan import Timespan
 from src.views.main_window import MainWindow
 from src.employee import Employee
@@ -20,32 +19,32 @@ def main():
 
     schedule_model = ScheduleModel()
 
-    schedule_model.employee_manager.add_employee(Employee(name="Anne", total_hours=20))
-    schedule_model.employee_manager.add_employee(Employee(name="Bob", total_hours=15))
+    schedule_model.employee_manager.add(Employee(name="Anne", total_hours=20))
+    schedule_model.employee_manager.add(Employee(name="Bob", total_hours=15))
 
-    schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager.add_task(
+    schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager.add(
         Task(
             name="Schulhof",
-            timeslots=[
+            timespans=[
                 Timespan(start=QTime(10, 0), end=QTime(12, 0)),
                 Timespan(start=QTime(13, 0), end=QTime(16, 30)),
             ],
         )
     )
-    schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager.add_task(
+    schedule_model.get_daily_schedule(Weekday.MONDAY).task_manager.add(
         Task(
             name="Mensa",
-            timeslots=[
+            timespans=[
                 Timespan(start=QTime(12, 0), end=QTime(14, 0)),
             ],
         )
     )
 
-    schedule_model.get_daily_schedule(Weekday.MONDAY).assignments = [
-        Assignment(employee_id=0, task_id=0, timespan=Timespan(start=QTime(10, 0), end=QTime(11, 0))),
-        Assignment(employee_id=0, task_id=1, timespan=Timespan(start=QTime(12, 0), end=QTime(13, 30))),
-        Assignment(employee_id=1, task_id=0, timespan=Timespan(start=QTime(13, 15), end=QTime(15, 30))),
-    ]
+    # schedule_model.get_daily_schedule(Weekday.MONDAY).assignments = [
+    #     Assignment(employee_id=0, task_id=0, timespan=Timespan(start=QTime(10, 0), end=QTime(11, 0))),
+    #     Assignment(employee_id=0, task_id=1, timespan=Timespan(start=QTime(12, 0), end=QTime(13, 30))),
+    #     Assignment(employee_id=1, task_id=0, timespan=Timespan(start=QTime(13, 15), end=QTime(15, 30))),
+    # ]
 
     app = QApplication(sys.argv)
     window = MainWindow(schedule_model=schedule_model)

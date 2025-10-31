@@ -1,12 +1,11 @@
 from dataclasses import dataclass
 
-from .employee import EmployeeId
-from .task import TaskId
 from .timespan import Timespan
+from .types import ID
 
 
 @dataclass
 class Assignment:
-    employee_id: EmployeeId
-    task_id: TaskId
+    employee_id: ID
+    task_id: ID
     timespan: Timespan
