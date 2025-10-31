@@ -1,16 +1,8 @@
-from enum import Enum, auto
 from .employee import Employee
 from .assignment import Assignment
 from .task import Task
 from .manager import Manager
-
-
-class Weekday(Enum):
-    MONDAY = auto()
-    TUESDAY = auto()
-    WEDNESDAY = auto()
-    THURSDAY = auto()
-    FRIDAY = auto()
+from .types import Weekday
 
 
 class DailySchedule:
