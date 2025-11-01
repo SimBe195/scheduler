@@ -38,6 +38,7 @@ from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import ID, Weekday
 from src.warnings import SEVERITY_MAP, Severity
+from src.io.export_pdf import export_schedule_to_pdf
 
 from .employee_item_widget import EmployeeItemWidget
 from .new_employee_dialog import NewEmployeeDialog
@@ -103,8 +104,12 @@ class MainWindow(QMainWindow):
         file_menu = self._menubar.addMenu("&Datei")
         self._act_new = file_menu.addAction("Neu")
         self._act_open = file_menu.addAction("Öffnen")
+        file_menu.addSeparator()
         self._act_save = file_menu.addAction("Speichern")
         self._act_save_as = file_menu.addAction("Speichern unter...")
+        file_menu.addSeparator()
+        self._act_export_pdf = file_menu.addAction("Als PDF exportieren")
+        file_menu.addSeparator()
         self._act_quit = file_menu.addAction("Beenden")
 
     def _setup_top_panel(self) -> None:
@@ -257,6 +262,7 @@ class MainWindow(QMainWindow):
         self._act_open.triggered.connect(self.on_file_open)
         self._act_save.triggered.connect(self.on_file_save)
         self._act_save_as.triggered.connect(self.on_file_save_as)
+        self._act_export_pdf.triggered.connect(self.on_export_pdf)
         self._act_quit.triggered.connect(self.close)
 
         self._create_employee_button.clicked.connect(self.on_new_employee_clicked)
@@ -580,3 +586,16 @@ class MainWindow(QMainWindow):
 
         self._current_path = Path(path)
         return self._save_to_path(self._current_path)
+
+    def on_export_pdf(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Exportieren als PDF", "", "PDF (*.pdf)")
+        if not path:
+            return
+
+        if not path.endswith(".pdf"):
+            path += ".pdf"
+
+        if export_schedule_to_pdf(self._schedule_model, Path(path)):
+            QMessageBox.information(self, "Export", "PDF wurde eportiert.")
+        else:
+            QMessageBox.critical(self, "Export", "PDF Export fehlgeschlagen.")
