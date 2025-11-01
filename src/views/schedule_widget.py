@@ -11,7 +11,8 @@ from PySide6.QtGui import (
     QPalette,
 )
 from PySide6.QtWidgets import QDialog, QMenu, QSizePolicy, QWidget
-from src.employee import Employee, employee_color
+from src.employee import Employee
+from src.colors import color_for_id, legible_text_color
 from src.task import Task
 from src.timespan import Timespan
 from src.assignment import Assignment
@@ -82,7 +83,7 @@ class ScheduleWidget(QWidget):
 
         if self._ghost_rect and self._current_employee_id != -1:
             painter.save()
-            color = employee_color(self._current_employee_id)
+            color = color_for_id(self._current_employee_id)
             color.setAlpha(150)
             painter.fillRect(self._ghost_rect, color)
             painter.restore()
@@ -393,15 +394,16 @@ class ScheduleWidget(QWidget):
             painter.save()
             rect_path = QPainterPath()
             rect_path.addRoundedRect(rect, 5, 5)
-            painter.fillPath(rect_path, employee_color(assignment.employee_id))
-            painter.setPen(self.color_palette.text().color())
+            bg_color = color_for_id(assignment.employee_id)
+            painter.fillPath(rect_path, bg_color)
+            painter.setPen(legible_text_color(bg_color))
             font = painter.font()
-            font.setPointSize(9)
+            font.setBold(True)
             painter.setFont(font)
             painter.drawText(
                 rect,
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                f" {self._employees[assignment.employee_id].name} ({assignment.timespan.start.toString('HH:mm')} - {assignment.timespan.end.toString('HH:mm')})",
+                Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter,
+                self._employees[assignment.employee_id].name,
             )
             painter.restore()
 
@@ -410,8 +412,8 @@ class ScheduleWidget(QWidget):
         minutes_from_start = TIME_START.secsTo(timespan.start) / 60
         duration_minutes = timespan.start.secsTo(timespan.end) / 60
         return QRect(
-            self.row_label_width + int(minutes_from_start / day_minutes * self.grid_width) + 2,
-            start_row * self.row_height + 2,
-            int(duration_minutes / day_minutes * self.grid_width) - 4,
-            num_rows * self.row_height - 4,
+            self.row_label_width + int(minutes_from_start / day_minutes * self.grid_width),
+            start_row * self.row_height,
+            int(duration_minutes / day_minutes * self.grid_width),
+            num_rows * self.row_height,
         )

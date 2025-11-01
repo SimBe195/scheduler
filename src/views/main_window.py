@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.assignment import Assignment
-from src.employee import employee_color
+from src.colors import color_for_id, legible_text_color
 from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
@@ -311,11 +311,14 @@ class MainWindow(QMainWindow):
             assignment_minutes = self._schedule_model.employee_assigned_minutes(employee_id)
             total_minutes = employee.total_minutes
 
+            bg_color = color_for_id(employee_id)
+
             item_widget = EmployeeItemWidget(
                 name=employee.name,
                 assigned_minutes=assignment_minutes,
                 total_minutes=total_minutes,
-                color=employee_color(employee_id),
+                color=bg_color,
+                text_color=legible_text_color(bg_color),
             )
 
             item = QListWidgetItem(self._employee_list)
