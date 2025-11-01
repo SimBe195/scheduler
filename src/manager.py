@@ -30,3 +30,6 @@ class Manager(Generic[T]):
 
     def has_id(self, id: ID) -> bool:
         return id in self._managed_objects
+
+    def clear(self) -> None:
+        self._managed_objects.clear()

@@ -1,12 +1,17 @@
+import json
 import functools
+from pathlib import Path
+from typing import override
 
 from PySide6.QtCore import QMetaObject, QRect, QSize, Qt, QTime
 from PySide6.QtGui import (
+    QCloseEvent,
     QColor,
     QFont,
 )
 from PySide6.QtWidgets import (
     QDialog,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -15,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMenuBar,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -27,17 +33,18 @@ from PySide6.QtWidgets import (
 
 from src.assignment import Assignment
 from src.employee import employee_color
+from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import ID, Weekday
-from .task_picker_dialog import TaskPickerDialog
 from src.warnings import SEVERITY_MAP, Severity
-from .time_header_widget import TimeHeaderWidget
-from .new_task_dialog import NewTaskDialog
 
 from .employee_item_widget import EmployeeItemWidget
 from .new_employee_dialog import NewEmployeeDialog
+from .new_task_dialog import NewTaskDialog
 from .schedule_widget import ScheduleWidget
+from .task_picker_dialog import TaskPickerDialog
+from .time_header_widget import TimeHeaderWidget
 
 WIDTH = 1368
 HEIGHT = 862
@@ -50,7 +57,13 @@ class MainWindow(QMainWindow):
         self._schedule_model = schedule_model
 
         self._setup_ui()
+
+        self._current_path: Path | None = None
+        self._dirty = False
+        self._setup_file_menu()
+
         self._translate_ui()
+
         self._connect_signals()
 
         self.refresh_warnings()
@@ -78,6 +91,21 @@ class MainWindow(QMainWindow):
         self.setStatusBar(self._statusbar)
 
         QMetaObject.connectSlotsByName(self)
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._maybe_save():
+            event.accept()
+        else:
+            event.ignore()
+
+    def _setup_file_menu(self) -> None:
+        file_menu = self._menubar.addMenu("&Datei")
+        self._act_new = file_menu.addAction("Neu")
+        self._act_open = file_menu.addAction("Öffnen")
+        self._act_save = file_menu.addAction("Speichern")
+        self._act_save_as = file_menu.addAction("Speichern unter...")
+        self._act_quit = file_menu.addAction("Beenden")
 
     def _setup_top_panel(self) -> None:
         self._top_layout = QHBoxLayout()
@@ -143,9 +171,6 @@ class MainWindow(QMainWindow):
         self._employee_list.setSizePolicy(sizePolicy)
         self._employee_list.setMinimumWidth(250)
         self._employee_list.setMaximumSize(QSize(16777215, 16777215))
-        self._employee_list.itemSelectionChanged.connect(
-            lambda: self._remove_employee_button.setEnabled(len(self._employee_list.selectedItems()) > 0)
-        )
 
         self._employee_layout.addWidget(self._employee_list)
 
@@ -224,12 +249,57 @@ class MainWindow(QMainWindow):
             view.assignment_deleted.connect(functools.partial(self.on_assignment_deleted, weekday))
 
         self._employee_list.currentItemChanged.connect(self.on_employee_selection_changed)
+        self._employee_list.itemSelectionChanged.connect(
+            lambda: self._remove_employee_button.setEnabled(len(self._employee_list.selectedItems()) > 0)
+        )
+
+        self._act_new.triggered.connect(self.on_file_new)
+        self._act_open.triggered.connect(self.on_file_open)
+        self._act_save.triggered.connect(self.on_file_save)
+        self._act_save_as.triggered.connect(self.on_file_save_as)
+        self._act_quit.triggered.connect(self.close)
 
         self._create_employee_button.clicked.connect(self.on_new_employee_clicked)
         self._remove_employee_button.clicked.connect(self.on_remove_employee_clicked)
         self._create_task_button.clicked.connect(self.on_new_task_clicked)
         self._modify_task_button.clicked.connect(self.on_modify_task_clicked)
         self._remove_task_button.clicked.connect(self.on_remove_task_clicked)
+
+    def _set_dirty(self, dirty: bool) -> None:
+        self._dirty = dirty
+        if self._dirty:
+            self.setWindowTitle("Zeitplan Manager *")
+        else:
+            self.setWindowTitle("Zeitplan Manager")
+
+    def _maybe_save(self) -> bool:
+        if not self._dirty:
+            return True
+
+        btn = QMessageBox.question(
+            self,
+            "Nicht gespeicherte Änderungen",
+            "Möchten Sie die Änderungen speichern?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Yes,
+        )
+
+        if btn == QMessageBox.StandardButton.Yes:
+            return self.on_file_save()
+        elif btn == QMessageBox.StandardButton.No:
+            return True
+        return False
+
+    def _save_to_path(self, path: Path) -> bool:
+        data = schedule_model_to_dict(self._schedule_model)
+        try:
+            with path.open("w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=4)
+        except Exception as e:
+            QMessageBox.critical(self, "Fehler beim Speichern der Datei", str(e))
+            return False
+        self._set_dirty(False)
+        return True
 
     def update_employee_list_widget(self) -> None:
         current_id_item = self._employee_list.currentItem()
@@ -338,12 +408,14 @@ class MainWindow(QMainWindow):
         self.update_employee_list_widget()
         self.refresh_warnings()
         self.refresh_view_for_day(weekday=weekday)
+        self._set_dirty(True)
 
     def on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
         self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.delete(assignment_id)
         self.update_employee_list_widget()
         self.refresh_warnings()
         self.refresh_view_for_day(weekday=weekday)
+        self._set_dirty(True)
 
     def on_new_employee_clicked(self) -> None:
         dialog = NewEmployeeDialog()
@@ -351,6 +423,7 @@ class MainWindow(QMainWindow):
             self._schedule_model.employee_manager.add(dialog.get_employee())
             self.update_employee_list_widget()
             self.refresh_warnings()
+            self._set_dirty(True)
 
     def on_remove_employee_clicked(self) -> None:
         current_item = self._employee_list.currentItem()
@@ -371,6 +444,7 @@ class MainWindow(QMainWindow):
 
         self.refresh_warnings()
         self.refresh_all_views()
+        self._set_dirty(True)
 
     def on_new_task_clicked(self) -> None:
         dialog = NewTaskDialog()
@@ -382,6 +456,7 @@ class MainWindow(QMainWindow):
 
             self.refresh_warnings()
             self.refresh_view_for_day(current_day)
+            self._set_dirty(True)
 
     def on_modify_task_clicked(self) -> None:
         current_day = list(Weekday)[self._day_selection.currentIndex()]
@@ -422,6 +497,7 @@ class MainWindow(QMainWindow):
             self.update_employee_list_widget()
             self.refresh_warnings()
             self.refresh_view_for_day(current_day)
+            self._set_dirty(True)
 
     def on_remove_task_clicked(self) -> None:
         current_day = list(Weekday)[self._day_selection.currentIndex()]
@@ -451,3 +527,53 @@ class MainWindow(QMainWindow):
         self.update_employee_list_widget()
         self.refresh_warnings()
         self.refresh_view_for_day(weekday=current_day)
+        self._set_dirty(True)
+
+    def on_file_new(self) -> None:
+        if not self._maybe_save():
+            return
+
+        self._schedule_model.clear()
+        self._current_path = None
+        self._set_dirty(False)
+        self.refresh_all_views()
+        self.refresh_warnings()
+
+    def on_file_open(self) -> None:
+        if not self._maybe_save():
+            return
+
+        path, _ = QFileDialog.getOpenFileName(self, "Öffnen", "", "Zeitpläne (*.json)")
+
+        if not path:
+            return
+
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            QMessageBox.critical(self, "Fehler beim Öffnen der Datei", str(e))
+            return
+        dict_to_schedule_model(data, self._schedule_model)
+        self._current_path = Path(path)
+        self._set_dirty(False)
+        self.refresh_all_views()
+        self.refresh_warnings()
+
+    def on_file_save(self) -> bool:
+        if self._current_path is None:
+            return self.on_file_save_as()
+
+        return self._save_to_path(self._current_path)
+
+    def on_file_save_as(self) -> bool:
+        path, _ = QFileDialog.getSaveFileName(self, "Speichern unter", "", "Zeitpläne (*.json)")
+
+        if not path:
+            return False
+
+        if not path.endswith(".json"):
+            path += ".json"
+
+        self._current_path = Path(path)
+        return self._save_to_path(self._current_path)

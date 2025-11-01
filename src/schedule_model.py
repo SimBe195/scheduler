@@ -48,6 +48,10 @@ class DailySchedule:
 
         return True
 
+    def clear(self) -> None:
+        self.task_manager.clear()
+        self.assignment_manager.clear()
+
 
 class ScheduleModel:
     def __init__(self):
@@ -68,6 +72,14 @@ class ScheduleModel:
     def get_daily_schedule(self, weekday: Weekday) -> DailySchedule:
         return self.daily_schedules[weekday]
 
+    def set_daily_schedule(self, weekday: Weekday, daily_schedule: DailySchedule) -> None:
+        self.daily_schedules[weekday] = daily_schedule
+
+    def clear(self) -> None:
+        self.employee_manager.clear()
+        for schedule in self.daily_schedules.values():
+            schedule.clear()
+
     def compute_warnings(self) -> list[ScheduleWarning]:
         warnings = []
 
@@ -79,14 +91,14 @@ class ScheduleModel:
                 warnings.append(
                     ScheduleWarning(
                         warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
-                        message=f'Mitarbeiter "{employee.name}" unterschreitet die Soll-Stunden-Zahl um {(-delta)//60:02d}:{(-delta)%60:02d} Stunden.',
+                        message=f'Mitarbeiter "{employee.name}" unterschreitet die Soll-Stunden um {(-delta)//60:02d}:{(-delta)%60:02d} Stunden.',
                     )
                 )
             elif delta > 0:
                 warnings.append(
                     ScheduleWarning(
                         warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
-                        message=f'Mitarbeiter "{employee.name}" überschreitet die Soll-Stunden-Zahl um {delta//60:02d}:{delta%60:02d} Stunden.',
+                        message=f'Mitarbeiter "{employee.name}" überschreitet die Soll-Stunden um {delta//60:02d}:{delta%60:02d} Stunden.',
                     )
                 )
 
@@ -130,7 +142,7 @@ class ScheduleModel:
                         warnings.append(
                             ScheduleWarning(
                                 warning_type=WarningType.SLOT_UNDERSTAFFED,
-                                message=f"Aufgabe \"{task.name}\" am {weekday.value} ist von {span.start.toString('HH:mm')} bis {span.end.toString('HH:mm')} unterbesetzt.",
+                                message=f"Aufgabe \"{task.name}\" am {weekday.value} ist von {span.start.toString('HH:mm')} Uhr bis {span.end.toString('HH:mm')} Uhr unterbesetzt.",
                             )
                         )
 
@@ -152,7 +164,7 @@ class ScheduleModel:
                         warnings.append(
                             ScheduleWarning(
                                 warning_type=WarningType.EMPLOYEE_DUAL_ASSIGNED,
-                                message=f"Mitarbeiter \"{employee.name}\" hat von {assignment.timespan.start.toString('HH:mm')} bis {curr_run_end.toString('HH:mm')} zwei Aufgaben gleichzeitig zugewiesen.",
+                                message=f"Mitarbeiter \"{employee.name}\" hat von {assignment.timespan.start.toString('HH:mm')} Uhr bis {curr_run_end.toString('HH:mm')} Uhr zwei Aufgaben gleichzeitig zugewiesen.",
                             )
                         )
                     elif assignment.timespan.start > curr_run_end:
@@ -168,7 +180,7 @@ class ScheduleModel:
                         warnings.append(
                             ScheduleWarning(
                                 warning_type=WarningType.NO_BREAK,
-                                message=f"Mitarbeiter \"{employee.name}\" arbeitet am {weekday.value} von {run.start.toString('HH:mm')} bis {run.end.toString('HH:mm')} ohne Pause.",
+                                message=f"Mitarbeiter \"{employee.name}\" arbeitet am {weekday.value} von {run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr ohne Pause.",
                             )
                         )
 
@@ -176,7 +188,7 @@ class ScheduleModel:
                         warnings.append(
                             ScheduleWarning(
                                 warning_type=WarningType.SHORT_WORKTIME,
-                                message=f"Mitarbeiter \"{employee.name}\" hat am {weekday.value} einen kurzen Arbeitsabschnitt von {run.start.toString('HH:mm')} bis {run.end.toString('HH:mm')}.",
+                                message=f"Mitarbeiter \"{employee.name}\" hat am {weekday.value} einen kurzen Arbeitsabschnitt von {run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr.",
                             )
                         )
 

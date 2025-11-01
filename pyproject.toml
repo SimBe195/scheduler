@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "pathlib>=1.0.1",
     "pulp>=3.3.0",
     "pyinstaller>=6.16.0",
     "pyside6>=6.9.3",
