@@ -253,7 +253,7 @@ class ScheduleWidget(QWidget):
         end = timespan.end
         best_fitting_task_timespan = max(task.slots, key=lambda slot: slot.overlap_minutes(timespan))
 
-        if best_fitting_task_timespan.overlap_minutes(timespan) < 15:
+        if best_fitting_task_timespan.overlap_minutes(timespan) < 5:
             return None
 
         cropped_start = max(start, best_fitting_task_timespan.start)
