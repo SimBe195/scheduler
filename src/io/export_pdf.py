@@ -20,55 +20,15 @@ from src.timespan import Timespan
 from src.types import ID, Weekday
 
 
-def _concurrent_assignments_for_slot(slot: Timespan, assignments: list[tuple[ID, Assignment]]) -> int:
-
-    slot_assignments = []
-    for _, assignment in assignments:
-        if assignment.timespan.overlaps(slot):
-            slot_assignments.append(assignment)
-
-    max_concurrent = 0
-    curr_time = slot.start
-    while curr_time < slot.end:
-        concurrent = 0
-        for assignment in slot_assignments:
-            if assignment.timespan.contains(curr_time):
-                concurrent += 1
-        if concurrent > max_concurrent:
-            max_concurrent = concurrent
-        curr_time = curr_time.addSecs(60 * 5)
-
-    return max_concurrent
-
-
-def _concurrent_assignments_for_task(task_id: ID, task: Task, assignments: list[tuple[ID, Assignment]]) -> int:
+def _employees_for_task(task_id: ID, task: Task, assignments: list[Assignment]) -> list[ID]:
+    employees = set()
     if not task.slots:
-        return 0
-    task_assignments = []
-    for _, assignment in assignments:
+        return []
+    for assignment in assignments:
         if assignment.task_id == task_id:
-            task_assignments.append(assignment)
+            employees.add(assignment.employee_id)
 
-    return max(_concurrent_assignments_for_slot(slot, assignments) for slot in task.slots)
-
-
-def _prep_rows(tasks: list[tuple[ID, Task]], assignments: list[tuple[ID, Assignment]]) -> dict[ID, int]:
-    if not tasks:
-        return {}
-
-    task_id_to_num_rows = {}
-
-    current_row = 0
-    for task_id, task in tasks:
-
-        concurrent = _concurrent_assignments_for_task(task_id=task_id, task=task, assignments=assignments)
-        task_id_to_num_rows[task_id] = concurrent
-        current_row += concurrent
-    return task_id_to_num_rows
-
-
-def _grid_width(page_rect: QRect, row_label_width: int, right_margin_px: int = 30) -> int:
-    return page_rect.width() - row_label_width - right_margin_px
+    return list(employees)
 
 
 def _rect_for_timespan(
@@ -91,6 +51,30 @@ def _rect_for_timespan(
     h = num_rows * row_height - 2
 
     return QRect(x, y, w, h)
+
+
+def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
+    merged_assignments: list[Assignment] = []
+    for assignment in assignments:
+        found_match = False
+        for merged in merged_assignments:
+            if merged.task_id == assignment.task_id and merged.employee_id == assignment.employee_id:
+                if assignment.timespan.end == merged.timespan.start:
+                    merged.timespan.start = assignment.timespan.start
+                    found_match = True
+                    break
+                if assignment.timespan.start == merged.timespan.end:
+                    merged.timespan.end = assignment.timespan.end
+                    found_match = True
+                    break
+        if not found_match:
+            merged_assignments.append(assignment)
+
+    # Recurse until no more change
+    if len(merged_assignments) < len(assignments):
+        merged_assignments = _merged_assignments(merged_assignments)
+
+    return merged_assignments
 
 
 def _paginate_tasks(
@@ -144,17 +128,13 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
             daily_schedule = schedule_model.get_daily_schedule(weekday)
             tasks = daily_schedule.task_manager.all()
             assignments = daily_schedule.assignment_manager.all()
+            assignments = _merged_assignments([assignment for _, assignment in assignments])
 
-            if tasks:
-                day_start_time = min(slot.start for _, task in tasks for slot in task.slots)
-                day_end_time = max(slot.end for _, task in tasks for slot in task.slots)
-            else:
-                day_start_time = QTime(7, 30)
-                day_end_time = QTime(17, 0)
-
-            total_day_minutes = day_start_time.secsTo(day_end_time) // 60
-
-            task_id_to_num_rows = _prep_rows(tasks=tasks, assignments=assignments)
+            task_id_to_employees = {
+                task_id: _employees_for_task(task_id=task_id, task=task, assignments=assignments)
+                for task_id, task in tasks
+            }
+            task_id_to_num_rows = {task_id: len(employees) for task_id, employees in task_id_to_employees.items()}
 
             paginated_tasks = _paginate_tasks(
                 tasks=tasks, task_rows=task_id_to_num_rows, max_rows_per_page=max_rows_per_page
@@ -172,7 +152,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 work_rect = QRect(page_rect.left(), page_rect.top() + title_height, page_rect.width(), work_rect_height)
 
                 row_label_width = max(font_metrics.horizontalAdvance(task.name) for _, task in page_tasks) + 20
-                grid_width = _grid_width(page_rect=work_rect, row_label_width=row_label_width)
+                grid_width = work_rect.width() - row_label_width - 30
 
                 painter.setFont(title_font)
                 if len(paginated_tasks) == 1:
@@ -197,28 +177,54 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     work_rect.top() + header_height,
                     grid_width,
                     row_area_height,
-                    palette.dark(),
+                    palette.light(),
                 )
 
+                painter.drawLine(
+                    work_rect.left() + row_label_width,
+                    work_rect.top() + header_height,
+                    work_rect.left() + row_label_width,
+                    work_rect.top() + header_height + row_area_height,
+                )
+                painter.drawLine(
+                    work_rect.left() + row_label_width + grid_width,
+                    work_rect.top() + header_height,
+                    work_rect.left() + row_label_width + grid_width,
+                    work_rect.top() + header_height + row_area_height,
+                )
+
+                page_time_ticks = set()
+                for _, task in page_tasks:
+                    for slot in task.slots:
+                        page_time_ticks.add(slot.start)
+                        page_time_ticks.add(slot.end)
+
+                page_time_ticks = list(sorted(page_time_ticks))
+
+                page_start_time = page_time_ticks[0]
+                page_end_time = page_time_ticks[-1]
+                total_page_minutes = page_start_time.secsTo(page_end_time) // 60
+
                 # Time header + vertical lines
-                curr = day_start_time
-                while True:
-                    minutes_from_start = day_start_time.secsTo(curr) // 60
-                    x = int(work_rect.left() + row_label_width + (minutes_from_start / total_day_minutes) * grid_width)
+                for tick in sorted(page_time_ticks):
+                    minutes_from_start = page_start_time.secsTo(tick) // 60
+                    x = int(work_rect.left() + row_label_width + (minutes_from_start / total_page_minutes) * grid_width)
+                    painter.save()
+                    font = painter.font()
+                    font.setPointSize(8)
+                    painter.setFont(font)
                     painter.drawText(
                         x - 25,
                         work_rect.top(),
                         50,
                         header_height,
                         Qt.AlignmentFlag.AlignCenter,
-                        curr.toString("HH:mm"),
+                        tick.toString("HH:mm"),
                     )
+                    painter.restore()
                     painter.drawLine(
                         x, work_rect.top() + header_height, x, work_rect.top() + header_height + row_area_height
                     )
-                    if curr >= day_end_time:
-                        break
-                    curr = curr.addSecs(60 * 30)
 
                 font = painter.font()
                 font.setBold(True)
@@ -242,38 +248,18 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                         work_rect.left(), y_bottom, work_rect.left() + row_label_width + grid_width, y_bottom
                     )
 
-                    task_assignments = {
-                        assignment_id: assignment
-                        for assignment_id, assignment in assignments
-                        if assignment.task_id == task_id
-                    }
+                    task_employees = _employees_for_task(task_id=task_id, task=task, assignments=assignments)
+                    id_to_row = {id: current_row + i for i, id in enumerate(task_employees)}
 
-                    for slot in task.slots:
-                        concurrent = _concurrent_assignments_for_slot(slot, list(task_assignments.items()))
-                        if concurrent == 0:
+                    for assignment in assignments:
+                        if assignment.task_id != task_id:
                             continue
+                        employee_id = assignment.employee_id
                         rect = _rect_for_timespan(
-                            day_start=day_start_time,
-                            day_end=day_end_time,
-                            timespan=slot,
-                            start_row=current_row,
-                            num_rows=concurrent,
-                            row_label_width=row_label_width,
-                            header_height=header_height,
-                            row_height=row_height,
-                            grid_width=grid_width,
-                        )
-                        rect.translate(work_rect.left(), work_rect.top())
-                        painter.fillRect(rect, palette.light())
-
-                    assignment_regions = set()
-                    for id, assignment in task_assignments.items():
-                        row = current_row
-                        rect = _rect_for_timespan(
-                            day_start=day_start_time,
-                            day_end=day_end_time,
+                            day_start=page_start_time,
+                            day_end=page_end_time,
                             timespan=assignment.timespan,
-                            start_row=current_row,
+                            start_row=id_to_row[employee_id],
                             num_rows=1,
                             row_label_width=row_label_width,
                             header_height=header_height,
@@ -281,26 +267,9 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                             grid_width=grid_width,
                         )
                         rect.translate(work_rect.left(), work_rect.top())
-                        while any(rect.intersects(other_region) for other_region in assignment_regions):
-                            row += 1
-                            rect = _rect_for_timespan(
-                                day_start=day_start_time,
-                                day_end=day_end_time,
-                                timespan=assignment.timespan,
-                                start_row=row,
-                                num_rows=1,
-                                row_label_width=row_label_width,
-                                header_height=header_height,
-                                row_height=row_height,
-                                grid_width=grid_width,
-                            )
-                            rect.translate(work_rect.left(), work_rect.top())
-
-                        assignment_regions.add(rect)
 
                         painter.save()
                         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                        employee_id = task_assignments[id].employee_id
                         employee_name = schedule_model.employee_manager.get(employee_id).name
                         bg_color = color_for_id(employee_id)
                         text_color = legible_text_color(bg_color)
