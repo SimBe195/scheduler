@@ -413,7 +413,7 @@ class ScheduleWidget(QWidget):
         duration_minutes = timespan.start.secsTo(timespan.end) / 60
         return QRect(
             self.row_label_width + int(minutes_from_start / day_minutes * self.grid_width),
-            start_row * self.row_height,
+            start_row * self.row_height + 1,
             int(duration_minutes / day_minutes * self.grid_width),
-            num_rows * self.row_height,
+            num_rows * self.row_height - 2,
         )
