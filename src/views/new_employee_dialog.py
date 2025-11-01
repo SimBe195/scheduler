@@ -33,7 +33,7 @@ class NewEmployeeDialog(QDialog):
         self._hours_input = QSpinBox()
         self._hours_input.setRange(1, 45)
         self._hours_input.setValue(20)
-        self._hours_input.setMaximumWidth(40)
+        self._hours_input.setMaximumWidth(80)
         time_layout.addWidget(self._hours_input)
 
         time_layout.addWidget(QLabel(":"))
@@ -42,7 +42,7 @@ class NewEmployeeDialog(QDialog):
         self._minutes_input.setRange(0, 55)
         self._minutes_input.setValue(0)
         self._minutes_input.setSingleStep(5)
-        self._minutes_input.setMaximumWidth(40)
+        self._minutes_input.setMaximumWidth(80)
         time_layout.addWidget(self._minutes_input)
 
         form_layout.addRow(QLabel("Stunden angestellt:"), time_layout)

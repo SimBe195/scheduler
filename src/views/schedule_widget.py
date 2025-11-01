@@ -365,6 +365,11 @@ class ScheduleWidget(QWidget):
                 rect = self._get_rect_for_timespan(
                     start_row=self._task_id_to_start_row[task_id], num_rows=slot.max_people, timespan=slot
                 )
+                painter.fillRect(rect, self.color_palette.mid())
+
+                rect = self._get_rect_for_timespan(
+                    start_row=self._task_id_to_start_row[task_id], num_rows=slot.min_people, timespan=slot
+                )
                 painter.fillRect(rect, self.color_palette.light())
 
             current_row += concurrent

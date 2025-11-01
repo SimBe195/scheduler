@@ -19,7 +19,7 @@ from .new_timeslot_dialog import NewTimeslotDialog
 
 
 class NewTaskDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, task: Task | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Neue Aufgabe")
 
@@ -29,6 +29,9 @@ class NewTaskDialog(QDialog):
 
         self._name_input = QLineEdit()
         self._name_input.setMinimumWidth(250)
+        if task is not None:
+            self._name_input.setText(task.name)
+
         form_layout.addRow(QLabel("Bezeichnung:"), self._name_input)
 
         form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -38,9 +41,15 @@ class NewTaskDialog(QDialog):
 
         main_layout.addWidget(QLabel("Zeitslots:"))
         self._timeslot_list = QListWidget()
-        self._timeslot_list.setSelectionMode(QListWidget.SelectionMode.MultiSelection)
+        self._timeslot_list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self._timeslot_list.setMinimumHeight(150)
         main_layout.addWidget(self._timeslot_list)
+
+        if task is not None:
+            for slot in task.slots:
+                item = QListWidgetItem(self.format_timeslot(slot))
+                item.setData(Qt.ItemDataRole.UserRole, slot)
+                self._timeslot_list.addItem(item)
 
         slot_buttons_layout = QHBoxLayout()
         self._add_slot_button = QPushButton("Slot hinzufügen...")

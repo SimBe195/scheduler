@@ -22,6 +22,9 @@ class Manager(Generic[T]):
     def get(self, id: ID) -> T:
         return self._managed_objects[id]
 
+    def set(self, id: ID, object: T) -> None:
+        self._managed_objects[id] = object
+
     def all(self) -> list[tuple[ID, T]]:
         return list(self._managed_objects.items())
 

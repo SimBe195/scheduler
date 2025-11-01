@@ -30,6 +30,7 @@ from src.employee import employee_color
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import ID, Weekday
+from .task_picker_dialog import TaskPickerDialog
 from src.warnings import SEVERITY_MAP, Severity
 from .time_header_widget import TimeHeaderWidget
 from .new_task_dialog import NewTaskDialog
@@ -92,12 +93,13 @@ class MainWindow(QMainWindow):
 
         self._top_button_layout = QHBoxLayout()
         self._create_task_button = QPushButton(self._centralwidget)
-        self._create_task_button.setFlat(False)
         self._top_button_layout.addWidget(self._create_task_button)
 
         self._modify_task_button = QPushButton(self._centralwidget)
-
         self._top_button_layout.addWidget(self._modify_task_button)
+
+        self._remove_task_button = QPushButton(self._centralwidget)
+        self._top_button_layout.addWidget(self._remove_task_button)
 
         self._top_layout.addLayout(self._top_button_layout)
 
@@ -207,6 +209,7 @@ class MainWindow(QMainWindow):
         self._title_label.setText("Zeitplan Manager")
         self._create_task_button.setText("Neue Aufgabe")
         self._modify_task_button.setText("Aufgabe bearbeiten")
+        self._remove_task_button.setText("Aufgabe löschen")
         self._employee_label.setText("Mitarbeiter")
         self._create_employee_button.setText("+")
         self._remove_employee_button.setText("-")
@@ -225,6 +228,8 @@ class MainWindow(QMainWindow):
         self._create_employee_button.clicked.connect(self.on_new_employee_clicked)
         self._remove_employee_button.clicked.connect(self.on_remove_employee_clicked)
         self._create_task_button.clicked.connect(self.on_new_task_clicked)
+        self._modify_task_button.clicked.connect(self.on_modify_task_clicked)
+        self._remove_task_button.clicked.connect(self.on_remove_task_clicked)
 
     def update_employee_list_widget(self) -> None:
         current_id_item = self._employee_list.currentItem()
@@ -377,3 +382,72 @@ class MainWindow(QMainWindow):
 
             self.refresh_warnings()
             self.refresh_view_for_day(current_day)
+
+    def on_modify_task_clicked(self) -> None:
+        current_day = list(Weekday)[self._day_selection.currentIndex()]
+        daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
+
+        tasks = daily_schedule.task_manager.all()
+        if not tasks:
+            return
+
+        dialog = TaskPickerDialog(tasks=tasks)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        task_id = dialog.selected_task()
+        if task_id is None:
+            return
+
+        task = daily_schedule.task_manager.get(task_id)
+
+        dialog = NewTaskDialog(task=task)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            previous_slots = task.slots
+
+            task = dialog.get_task()
+
+            removed_slots = [slot for slot in previous_slots if slot not in task.slots]
+
+            removed_assignments = []
+            for id, assignment in daily_schedule.assignment_manager.all():
+                if assignment.task_id == task_id and any(assignment.timespan.overlaps(slot) for slot in removed_slots):
+                    removed_assignments.append(id)
+            for id in removed_assignments:
+                daily_schedule.assignment_manager.delete(id)
+
+            current_day = list(Weekday)[self._day_selection.currentIndex()]
+            self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.set(task_id, task)
+
+            self.update_employee_list_widget()
+            self.refresh_warnings()
+            self.refresh_view_for_day(current_day)
+
+    def on_remove_task_clicked(self) -> None:
+        current_day = list(Weekday)[self._day_selection.currentIndex()]
+        daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
+
+        tasks = daily_schedule.task_manager.all()
+        if not tasks:
+            return
+
+        dialog = TaskPickerDialog(tasks=tasks)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        task_id = dialog.selected_task()
+        if task_id is None:
+            return
+
+        removed_assignments = []
+        for id, assignment in daily_schedule.assignment_manager.all():
+            if assignment.task_id == task_id:
+                removed_assignments.append(id)
+        for id in removed_assignments:
+            daily_schedule.assignment_manager.delete(id)
+
+        daily_schedule.task_manager.delete(task_id)
+
+        self.update_employee_list_widget()
+        self.refresh_warnings()
+        self.refresh_view_for_day(weekday=current_day)
