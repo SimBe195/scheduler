@@ -22,13 +22,20 @@ from src.types import ID, Weekday
 
 def _employees_for_task(task_id: ID, task: Task, assignments: list[Assignment]) -> list[ID]:
     employees = set()
+    employee_start_times = {}
     if not task.slots:
         return []
     for assignment in assignments:
         if assignment.task_id == task_id:
             employees.add(assignment.employee_id)
+            employee_start_times.setdefault(assignment.employee_id, QTime(17, 0))
+            employee_start_times[assignment.employee_id] = min(employee_start_times[assignment.employee_id], assignment.timespan.start)
 
-    return list(employees)
+    employee_list = list(employees)
+    employee_list.sort()
+    employee_list.sort(key=lambda id: employee_start_times[id])
+
+    return employee_list
 
 
 def _rect_for_timespan(
@@ -101,6 +108,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
     try:
         printer = QPdfWriter(str(path))
         base_font = QFont()
+        base_font.setPointSize(8)
         font_metrics = QFontMetrics(base_font)
 
         printer.setResolution(int(font_metrics.fontDpi()))
@@ -112,7 +120,8 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
         painter = QPainter(printer)
 
         title_font = QFont(base_font)
-        title_font.setPointSize(base_font.pointSize() + 4)
+        title_font.setBold(True)
+        title_font.setPointSize(base_font.pointSize() + 8)
 
         title_height = QFontMetrics(title_font).height() + 8
         row_height = font_metrics.height() + 12
@@ -141,6 +150,13 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
             )
 
             for page_idx, page_tasks in enumerate(paginated_tasks):
+                page_assignments = []
+                for task_id, _ in page_tasks:
+                    for assignment in assignments:
+                        if assignment.task_id == task_id:
+                            page_assignments.append(assignment)
+                if len(page_assignments) == 0:
+                    continue
                 if weekday_idx > 0 or page_idx > 0:
                     printer.newPage()
 
@@ -194,10 +210,9 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 )
 
                 page_time_ticks = set()
-                for _, task in page_tasks:
-                    for slot in task.slots:
-                        page_time_ticks.add(slot.start)
-                        page_time_ticks.add(slot.end)
+                for assignment in page_assignments:
+                     page_time_ticks.add(assignment.timespan.start)
+                     page_time_ticks.add(assignment.timespan.end)
 
                 page_time_ticks = list(sorted(page_time_ticks))
 
@@ -210,9 +225,6 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     minutes_from_start = page_start_time.secsTo(tick) // 60
                     x = int(work_rect.left() + row_label_width + (minutes_from_start / total_page_minutes) * grid_width)
                     painter.save()
-                    font = painter.font()
-                    font.setPointSize(8)
-                    painter.setFont(font)
                     painter.drawText(
                         x - 25,
                         work_rect.top(),
