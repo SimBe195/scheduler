@@ -1,5 +1,5 @@
 from typing import override
-from PySide6.QtCore import QPoint, QRect, QSize, QTime, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, QTime, Qt, Signal
 from PySide6.QtGui import (
     QContextMenuEvent,
     QFont,
@@ -51,7 +51,7 @@ class ScheduleWidget(QWidget):
         self._row_task_ids: list[ID] = []
         self._task_id_to_start_row: dict[ID, int] = {}
 
-        self._assignment_regions: dict[ID, QRect] = {}
+        self._assignment_regions: dict[ID, QRectF] = {}
 
         self._current_employee_id = -1
 
@@ -61,7 +61,7 @@ class ScheduleWidget(QWidget):
         self._drag_start_pos = QPoint(0, 0)
         self._drag_row: int = 0
         self._drag_task_id: ID = 0
-        self._ghost_rect: QRect | None = None
+        self._ghost_rect: QRectF | None = None
 
         self.update()
 
@@ -407,13 +407,13 @@ class ScheduleWidget(QWidget):
             )
             painter.restore()
 
-    def _get_rect_for_timespan(self, timespan: Timespan, start_row: int, num_rows: int = 1) -> QRect:
+    def _get_rect_for_timespan(self, timespan: Timespan, start_row: int, num_rows: int = 1) -> QRectF:
         day_minutes = TIME_START.secsTo(TIME_END) / 60
         minutes_from_start = TIME_START.secsTo(timespan.start) / 60
         duration_minutes = timespan.start.secsTo(timespan.end) / 60
-        return QRect(
-            self.row_label_width + int(minutes_from_start / day_minutes * self.grid_width),
-            start_row * self.row_height + 1,
-            int(duration_minutes / day_minutes * self.grid_width),
-            num_rows * self.row_height - 2,
+        return QRectF(
+            self.row_label_width + int(minutes_from_start / day_minutes * self.grid_width) + 0.5,
+            start_row * self.row_height + 0.5,
+            int(duration_minutes / day_minutes * self.grid_width) - 1,
+            num_rows * self.row_height - 1,
         )
