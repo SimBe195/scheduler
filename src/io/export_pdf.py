@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QMargins, QRect, QTime
+from PySide6.QtCore import QMargins, QRect, QTime, QRectF
 from PySide6.QtGui import (
     QFont,
     QFontMetrics,
@@ -48,16 +48,16 @@ def _rect_for_timespan(
     header_height: int,
     row_height: int,
     grid_width: int,
-) -> QRect:
+) -> QRectF:
     day_minutes = day_start.secsTo(day_end) // 60
     start_minute = day_start.secsTo(timespan.start) // 60
     duration_minutes = timespan.total_minutes()
-    x = row_label_width + int(start_minute / day_minutes * grid_width)
-    y = header_height + start_row * row_height + 1
-    w = int(duration_minutes / day_minutes * grid_width)
-    h = num_rows * row_height - 2
+    x = row_label_width + int(start_minute / day_minutes * grid_width) + 0.5
+    y = header_height + start_row * row_height + 0.5
+    w = int(duration_minutes / day_minutes * grid_width) - 1
+    h = num_rows * row_height - 1
 
-    return QRect(x, y, w, h)
+    return QRectF(x, y, w, h)
 
 
 def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
@@ -124,8 +124,8 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
         title_font.setPointSize(base_font.pointSize() + 8)
 
         title_height = QFontMetrics(title_font).height() + 8
-        row_height = font_metrics.height() + 12
-        header_height = int(row_height * 1.4)
+        row_height = font_metrics.height() + 6
+        header_height = int(font_metrics.height() * 2 - 8)
 
         max_rows_per_page = max(
             1,
@@ -221,15 +221,20 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 total_page_minutes = page_start_time.secsTo(page_end_time) // 60
 
                 # Time header + vertical lines
+                tick_boxes = set()
                 for tick in sorted(page_time_ticks):
+                    tick_string = tick.toString("HH:mm")
                     minutes_from_start = page_start_time.secsTo(tick) // 60
                     x = int(work_rect.left() + row_label_width + (minutes_from_start / total_page_minutes) * grid_width)
+                    width = font_metrics.horizontalAdvance(tick_string)
                     painter.save()
+                    rect = QRect(x - width // 2, work_rect.top(), width, header_height)
+                    if any(rect.intersects(other) for other in tick_boxes):
+                        rect.translate(0, -header_height//2)
+                    else:
+                        tick_boxes.add(rect)
                     painter.drawText(
-                        x - 25,
-                        work_rect.top(),
-                        50,
-                        header_height,
+                        rect,
                         Qt.AlignmentFlag.AlignCenter,
                         tick.toString("HH:mm"),
                     )
@@ -237,6 +242,13 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     painter.drawLine(
                         x, work_rect.top() + header_height, x, work_rect.top() + header_height + row_area_height
                     )
+
+                painter.drawLine(
+                    work_rect.left(), work_rect.top() + header_height, work_rect.left(), work_rect.bottom()
+                )
+                painter.drawLine(
+                    work_rect.left(), work_rect.top() + header_height, work_rect.left() + row_label_width + grid_width, work_rect.top() + header_height
+                )
 
                 font = painter.font()
                 font.setBold(True)
