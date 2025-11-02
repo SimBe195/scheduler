@@ -77,7 +77,11 @@ def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
                     found_match = True
                     break
         if not found_match:
-            merged_assignments.append(assignment)
+            merged_assignments.append(Assignment(
+                employee_id=assignment.employee_id,
+                task_id=Assignment.task_id,
+                timespan=Timespan(start=assignment.timespan.start, end=assignment.timespan.end),
+            ))
 
     # Recurse until no more change
     if len(merged_assignments) < len(assignments):

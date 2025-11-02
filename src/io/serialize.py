@@ -105,7 +105,10 @@ def dict_to_daily_schedule(data: dict[str, Any], daily_schedule: DailySchedule) 
     for task_id, task_data in data["tasks"]:
         daily_schedule.task_manager.set(int(task_id), dict_to_task(task_data))
     for assignment_id, assignment_data in data["assignments"]:
-        daily_schedule.assignment_manager.set(int(assignment_id), dict_to_assignment(assignment_data))
+        assignment = dict_to_assignment(assignment_data)
+        if daily_schedule.assignment_fits_a_slot(assignment):
+            daily_schedule.assignment_manager.set(int(assignment_id), assignment)
+
 
 
 def schedule_model_to_dict(schedule_model: ScheduleModel) -> dict[str, Any]:

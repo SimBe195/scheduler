@@ -20,6 +20,16 @@ class DailySchedule:
                 total_minutes += assignment.timespan.total_minutes()
 
         return total_minutes
+    
+    def assignment_fits_a_slot(self, assignment: Assignment) -> bool:
+        task = self.task_manager.get(assignment.task_id)
+        for slot in task.slots:
+            if not slot.overlaps(assignment.timespan):
+                continue
+            if slot.start <= assignment.timespan.start and slot.end >= assignment.timespan.end:
+                return True
+            
+        return False
 
     def assignment_is_possible(self, assignment: Assignment) -> bool:
         # Check whether the employee is assigned somewhere else at the same time
