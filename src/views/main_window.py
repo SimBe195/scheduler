@@ -217,6 +217,7 @@ class MainWindow(QMainWindow):
             schedule_scroll_area = QScrollArea()
             schedule_scroll_area.setWidgetResizable(True)
             schedule_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            schedule_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
             schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
             schedule_scroll_area.setWidget(schedule_view)
 
@@ -257,6 +258,8 @@ class MainWindow(QMainWindow):
         self._employee_list.itemSelectionChanged.connect(
             lambda: self._remove_employee_button.setEnabled(len(self._employee_list.selectedItems()) > 0)
         )
+
+        self._day_selection.currentChanged.connect(self.on_day_changed)
 
         self._act_new.triggered.connect(self.on_file_new)
         self._act_open.triggered.connect(self.on_file_open)
@@ -599,3 +602,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Export", "PDF wurde eportiert.")
         else:
             QMessageBox.critical(self, "Export", "PDF Export fehlgeschlagen.")
+
+    def on_day_changed(self, current: int) -> None:
+        current_day = list(Weekday)[current]
+        self.refresh_view_for_day(current_day)
