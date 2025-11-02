@@ -6,6 +6,7 @@ from typing import override
 from PySide6.QtCore import QMetaObject, QRect, QSize, Qt, QTime
 from PySide6.QtGui import (
     QCloseEvent,
+    QResizeEvent,
     QColor,
     QFont,
 )
@@ -99,6 +100,11 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             event.ignore()
+            
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        self.refresh_all_views()
+        event.accept()
 
     def _setup_file_menu(self) -> None:
         file_menu = self._menubar.addMenu("&Datei")
