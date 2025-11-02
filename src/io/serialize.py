@@ -1,5 +1,6 @@
 from typing import Any
 from PySide6.QtCore import QTime
+from PySide6.QtGui import QColor
 
 from src.assignment import Assignment
 from src.employee import Employee
@@ -48,6 +49,7 @@ def employee_to_dict(employee: Employee) -> dict[str, str]:
     return {
         "name": employee.name,
         "total_minutes": str(employee.total_minutes),
+        "color": str(employee.color.name()),
     }
 
 
@@ -55,6 +57,7 @@ def dict_to_employee(data: dict[str, str]) -> Employee:
     return Employee(
         name=data["name"],
         total_minutes=int(data["total_minutes"]),
+        color=QColor(data.get("color", "red")),
     )
 
 

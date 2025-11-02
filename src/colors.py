@@ -1,16 +1,6 @@
-from math import fmod, pow
+from math import pow
 
 from PySide6.QtGui import QColor
-
-from .types import ID
-
-
-def color_for_id(id: ID) -> QColor:
-    phi = 0.6180339887498949
-    h = fmod(id * phi, 1.0)
-    if h < 0.0:
-        h += 1.0
-    return QColor.fromHsvF(h, 0.8, 0.95)
 
 
 def legible_text_color(bg_color: QColor) -> QColor:

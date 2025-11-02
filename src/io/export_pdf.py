@@ -13,7 +13,7 @@ from PySide6.QtGui import (
 )
 
 from src.assignment import Assignment
-from src.colors import color_for_id, legible_text_color
+from src.colors import legible_text_color
 from src.schedule_model import ScheduleModel
 from src.task import Task
 from src.timespan import Timespan
@@ -29,7 +29,9 @@ def _employees_for_task(task_id: ID, task: Task, assignments: list[Assignment]) 
         if assignment.task_id == task_id:
             employees.add(assignment.employee_id)
             employee_start_times.setdefault(assignment.employee_id, QTime(17, 0))
-            employee_start_times[assignment.employee_id] = min(employee_start_times[assignment.employee_id], assignment.timespan.start)
+            employee_start_times[assignment.employee_id] = min(
+                employee_start_times[assignment.employee_id], assignment.timespan.start
+            )
 
     employee_list = list(employees)
     employee_list.sort()
@@ -211,8 +213,8 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
 
                 page_time_ticks = set()
                 for assignment in page_assignments:
-                     page_time_ticks.add(assignment.timespan.start)
-                     page_time_ticks.add(assignment.timespan.end)
+                    page_time_ticks.add(assignment.timespan.start)
+                    page_time_ticks.add(assignment.timespan.end)
 
                 page_time_ticks = list(sorted(page_time_ticks))
 
@@ -230,7 +232,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     painter.save()
                     rect = QRect(x - width // 2, work_rect.top(), width, header_height)
                     if any(rect.intersects(other) for other in tick_boxes):
-                        rect.translate(0, -header_height//2)
+                        rect.translate(0, -header_height // 2)
                     else:
                         tick_boxes.add(rect)
                     painter.drawText(
@@ -247,7 +249,10 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     work_rect.left(), work_rect.top() + header_height, work_rect.left(), work_rect.bottom()
                 )
                 painter.drawLine(
-                    work_rect.left(), work_rect.top() + header_height, work_rect.left() + row_label_width + grid_width, work_rect.top() + header_height
+                    work_rect.left(),
+                    work_rect.top() + header_height,
+                    work_rect.left() + row_label_width + grid_width,
+                    work_rect.top() + header_height,
                 )
 
                 font = painter.font()
@@ -294,12 +299,11 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
 
                         painter.save()
                         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                        employee_name = schedule_model.employee_manager.get(employee_id).name
-                        bg_color = color_for_id(employee_id)
-                        text_color = legible_text_color(bg_color)
-                        painter.fillRect(rect, bg_color)
+                        employee = schedule_model.employee_manager.get(employee_id)
+                        text_color = legible_text_color(employee.color)
+                        painter.fillRect(rect, employee.color)
                         painter.setPen(text_color)
-                        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, employee_name)
+                        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, employee.name)
                         painter.restore()
 
                     current_row += num_rows

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.assignment import Assignment
-from src.colors import color_for_id, legible_text_color
+from src.colors import legible_text_color
 from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
@@ -155,17 +155,21 @@ class MainWindow(QMainWindow):
 
         self._employee_header_layout.addWidget(self._employee_label)
 
+        self._modify_employee_button = QPushButton(self._centralwidget)
+        self._modify_employee_button.setFlat(False)
+        self._modify_employee_button.setMaximumSize(QSize(25, 25))
+        self._modify_employee_button.setEnabled(False)
+        self._employee_header_layout.addWidget(self._modify_employee_button)
+
         self._create_employee_button = QPushButton(self._centralwidget)
         self._create_employee_button.setFlat(False)
         self._create_employee_button.setMaximumSize(QSize(25, 25))
-
         self._employee_header_layout.addWidget(self._create_employee_button)
 
         self._remove_employee_button = QPushButton(self._centralwidget)
         self._remove_employee_button.setFlat(False)
         self._remove_employee_button.setMaximumSize(QSize(25, 25))
         self._remove_employee_button.setEnabled(False)
-
         self._employee_header_layout.addWidget(self._remove_employee_button)
 
         self._employee_list = QListWidget(self._centralwidget)
@@ -242,8 +246,9 @@ class MainWindow(QMainWindow):
         self._modify_task_button.setText("Aufgabe bearbeiten")
         self._remove_task_button.setText("Aufgabe löschen")
         self._employee_label.setText("Mitarbeiter")
-        self._create_employee_button.setText("+")
-        self._remove_employee_button.setText("-")
+        self._modify_employee_button.setText("✏️")
+        self._create_employee_button.setText("➕")
+        self._remove_employee_button.setText("➖")
         for weekday in Weekday:
             self._day_selection.setTabText(self._day_selection.indexOf(self._weekday_widgets[weekday]), weekday.value)
         self._warning_label.setText("Warnungen")
@@ -255,6 +260,9 @@ class MainWindow(QMainWindow):
             view.assignment_deleted.connect(functools.partial(self.on_assignment_deleted, weekday))
 
         self._employee_list.currentItemChanged.connect(self.on_employee_selection_changed)
+        self._employee_list.itemSelectionChanged.connect(
+            lambda: self._modify_employee_button.setEnabled(len(self._employee_list.selectedItems()) > 0)
+        )
         self._employee_list.itemSelectionChanged.connect(
             lambda: self._remove_employee_button.setEnabled(len(self._employee_list.selectedItems()) > 0)
         )
@@ -269,6 +277,7 @@ class MainWindow(QMainWindow):
         self._act_quit.triggered.connect(self.close)
 
         self._create_employee_button.clicked.connect(self.on_new_employee_clicked)
+        self._modify_employee_button.clicked.connect(self.on_modify_employee_clicked)
         self._remove_employee_button.clicked.connect(self.on_remove_employee_clicked)
         self._create_task_button.clicked.connect(self.on_new_task_clicked)
         self._modify_task_button.clicked.connect(self.on_modify_task_clicked)
@@ -320,14 +329,12 @@ class MainWindow(QMainWindow):
             assignment_minutes = self._schedule_model.employee_assigned_minutes(employee_id)
             total_minutes = employee.total_minutes
 
-            bg_color = color_for_id(employee_id)
-
             item_widget = EmployeeItemWidget(
                 name=employee.name,
                 assigned_minutes=assignment_minutes,
                 total_minutes=total_minutes,
-                color=bg_color,
-                text_color=legible_text_color(bg_color),
+                color=employee.color,
+                text_color=legible_text_color(employee.color),
             )
 
             item = QListWidgetItem(self._employee_list)
@@ -606,3 +613,19 @@ class MainWindow(QMainWindow):
     def on_day_changed(self, current: int) -> None:
         current_day = list(Weekday)[current]
         self.refresh_view_for_day(current_day)
+
+    def on_modify_employee_clicked(self) -> None:
+        current_item = self._employee_list.currentItem()
+        if current_item is None:
+            return
+        employee_id = current_item.data(Qt.ItemDataRole.UserRole)
+
+        dialog = NewEmployeeDialog(employee=self._schedule_model.employee_manager.get(employee_id))
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._schedule_model.employee_manager.set(employee_id, dialog.get_employee())
+
+            self.update_employee_list_widget()
+            self.refresh_warnings()
+            self.refresh_all_views()
+            self._set_dirty(True)
+

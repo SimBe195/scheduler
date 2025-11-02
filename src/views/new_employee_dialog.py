@@ -1,11 +1,13 @@
-from PySide6.QtGui import Qt
+from PySide6.QtGui import QColor, Qt
 from PySide6.QtWidgets import (
+    QColorDialog,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -15,7 +17,7 @@ from src.employee import Employee
 
 
 class NewEmployeeDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, employee: Employee | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Neuer Mitarbeiter")
 
@@ -25,6 +27,8 @@ class NewEmployeeDialog(QDialog):
 
         self._name_input = QLineEdit()
         self._name_input.setMinimumWidth(250)
+        if employee:
+            self._name_input.setText(employee.name)
         form_layout.addRow(QLabel("Name:"), self._name_input)
 
         time_layout = QHBoxLayout()
@@ -34,6 +38,8 @@ class NewEmployeeDialog(QDialog):
         self._hours_input.setRange(1, 45)
         self._hours_input.setValue(20)
         self._hours_input.setMaximumWidth(80)
+        if employee:
+            self._hours_input.setValue(employee.total_minutes // 60)
         time_layout.addWidget(self._hours_input)
 
         time_layout.addWidget(QLabel(":"))
@@ -43,9 +49,19 @@ class NewEmployeeDialog(QDialog):
         self._minutes_input.setValue(0)
         self._minutes_input.setSingleStep(5)
         self._minutes_input.setMaximumWidth(80)
+        if employee:
+            self._minutes_input.setValue(employee.total_minutes % 60)
         time_layout.addWidget(self._minutes_input)
 
         form_layout.addRow(QLabel("Stunden angestellt:"), time_layout)
+
+        self._color_button = QPushButton()
+        self._color_button.setFixedSize(36, 24)
+        self._color_button.clicked.connect(self._pick_color)
+        form_layout.addRow(QLabel("Farbe:"), self._color_button)
+
+        self._color = employee.color if employee else QColor("red")
+        self._apply_button_color()
 
         form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
@@ -59,8 +75,26 @@ class NewEmployeeDialog(QDialog):
 
         self.adjustSize()
 
+    def _apply_button_color(self) -> None:
+        self._color_button.setStyleSheet(
+            f"""
+        QPushButton {{
+            background-color: {self._color.name()};
+            border: 1px solid #666;
+            border-radius: 4px;
+        }}
+        """
+        )
+
+    def _pick_color(self) -> None:
+        chosen = QColorDialog.getColor(self._color, self, "Farbe wählen")
+        if chosen.isValid():
+            self._color = chosen
+            self._apply_button_color()
+
     def get_employee(self) -> Employee:
         return Employee(
             name=" ".join(self._name_input.text().strip().split()),
             total_minutes=self._hours_input.value() * 60 + self._minutes_input.value(),
+            color=self._color,
         )

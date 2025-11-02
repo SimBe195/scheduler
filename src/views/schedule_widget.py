@@ -12,7 +12,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QDialog, QMenu, QSizePolicy, QWidget
 from src.employee import Employee
-from src.colors import color_for_id, legible_text_color
+from src.colors import legible_text_color
 from src.task import Task
 from src.timespan import Timespan
 from src.assignment import Assignment
@@ -83,7 +83,7 @@ class ScheduleWidget(QWidget):
 
         if self._ghost_rect and self._current_employee_id != -1:
             painter.save()
-            color = color_for_id(self._current_employee_id)
+            color = self._employees[self._current_employee_id].color
             color.setAlpha(150)
             painter.fillRect(self._ghost_rect, color)
             painter.restore()
@@ -394,7 +394,7 @@ class ScheduleWidget(QWidget):
             painter.save()
             rect_path = QPainterPath()
             rect_path.addRoundedRect(rect, 5, 5)
-            bg_color = color_for_id(assignment.employee_id)
+            bg_color = self._employees[assignment.employee_id].color
             painter.fillPath(rect_path, bg_color)
             painter.setPen(legible_text_color(bg_color))
             font = painter.font()
