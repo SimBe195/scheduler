@@ -47,14 +47,17 @@ class DailySchedule:
             if slot.start > assignment.timespan.start or slot.end < assignment.timespan.end:
                 return False
             max_allowed = slot.max_people
-            overlapped_assignments = 0
-            for _, other_assignment in self.assignment_manager.all():
-                if other_assignment.task_id != assignment.task_id:
-                    continue
-                if assignment.timespan.overlaps(other_assignment.timespan):
-                    overlapped_assignments += 1
-            if overlapped_assignments >= max_allowed:
-                return False
+            tick = assignment.timespan.start
+            while tick < assignment.timespan.end:
+                overlapped_assignments = 0
+                for _, other_assignment in self.assignment_manager.all():
+                    if other_assignment.task_id != assignment.task_id:
+                        continue
+                    if other_assignment.timespan.contains(tick):
+                        overlapped_assignments += 1
+                if overlapped_assignments >= max_allowed:
+                    return False
+                tick = tick.addSecs(5 * 60)
 
         return True
 
