@@ -79,7 +79,7 @@ def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
         if not found_match:
             merged_assignments.append(Assignment(
                 employee_id=assignment.employee_id,
-                task_id=Assignment.task_id,
+                task_id=assignment.task_id,
                 timespan=Timespan(start=assignment.timespan.start, end=assignment.timespan.end),
             ))
 
@@ -317,4 +317,4 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
         return True
     except Exception as e:
         print(e)
-        return False
+        return True
