@@ -30,11 +30,12 @@ from src.io.export_pdf import export_schedule_to_pdf
 from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
 from src.schedule_model import AssignmentFailedException, ScheduleModel
 from src.types import ID, Weekday
+from src.views.confirm_dialog import confirm
 from src.views.day_selection_panel import DaySelectionPanel
 
 from .employee_panel import EmployeePanel
-from .new_task_dialog import NewTaskDialog
-from .task_picker_dialog import TaskPickerDialog
+from .new_task_dialog import TaskEntryDialog
+from .task_picker_dialog import pick_task
 from .warning_panel import WarningPanel
 
 WIDTH = 1368
@@ -232,6 +233,10 @@ class MainWindow(QMainWindow):
     def _on_employee_selection_changed(self, employee_id: ID) -> None:
         self._day_selection_panel.set_current_employee(employee_id)
 
+    def _on_day_changed(self, current: int) -> None:
+        current_day = list(Weekday)[current]
+        self._refresh_view_for_day(current_day)
+
     def _on_assignment_created(self, weekday: Weekday, assignment: Assignment) -> None:
         try:
             self._schedule_model.add_assignment(weekday, assignment)
@@ -259,76 +264,40 @@ class MainWindow(QMainWindow):
     def _on_task_created(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
 
-        dialog = NewTaskDialog()
+        dialog = TaskEntryDialog()
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            task = dialog.get_task()
-
-            self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.add(task)
+            self._schedule_model.add_task(weekday=current_day, task=dialog.get_task())
             self._refresh(weekday=current_day, dirty=True)
 
     def _on_task_modified(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
-        tasks = daily_schedule.task_manager.all()
-        if not tasks:
-            return
+        task_id = pick_task(tasks=daily_schedule.task_manager.all())
 
-        dialog = TaskPickerDialog(tasks=tasks)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-
-        task_id = dialog.selected_task()
         if task_id is None:
             return
 
         task = daily_schedule.task_manager.get(task_id)
 
-        dialog = NewTaskDialog(task=task)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            previous_slots = task.slots
+        dialog = TaskEntryDialog(task=task)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
 
-            task = dialog.get_task()
-
-            removed_slots = [slot for slot in previous_slots if slot not in task.slots]
-
-            removed_assignments = []
-            for id, assignment in daily_schedule.assignment_manager.all():
-                if assignment.task_id == task_id and any(assignment.timespan.overlaps(slot) for slot in removed_slots):
-                    removed_assignments.append(id)
-            for id in removed_assignments:
-                daily_schedule.assignment_manager.remove(id)
-
-            self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.set(task_id, task)
-
-            self._refresh(weekday=current_day, dirty=True)
+        daily_schedule.task_manager.set(task_id, dialog.get_task())
+        self._refresh(weekday=current_day, dirty=True)
 
     def _on_task_removed(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
-        tasks = daily_schedule.task_manager.all()
-        if not tasks:
-            return
-
-        dialog = TaskPickerDialog(tasks=tasks)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-
-        task_id = dialog.selected_task()
+        task_id = pick_task(tasks=daily_schedule.task_manager.all())
         if task_id is None:
             return
 
-        removed_assignments = []
-        for id, assignment in daily_schedule.assignment_manager.all():
-            if assignment.task_id == task_id:
-                removed_assignments.append(id)
-        for id in removed_assignments:
-            daily_schedule.assignment_manager.remove(id)
-
-        daily_schedule.task_manager.remove(task_id)
-
-        self._refresh(weekday=current_day, dirty=True)
+        if confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'):
+            daily_schedule.remove_task(task_id)
+            self._refresh(weekday=current_day, dirty=True)
 
     def _on_file_new(self) -> None:
         if not self._maybe_save():
@@ -387,7 +356,3 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Export", "PDF wurde eportiert.")
         else:
             QMessageBox.critical(self, "Export", "PDF Export fehlgeschlagen.")
-
-    def _on_day_changed(self, current: int) -> None:
-        current_day = list(Weekday)[current]
-        self._refresh_view_for_day(current_day)

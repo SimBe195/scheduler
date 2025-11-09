@@ -72,6 +72,26 @@ class DailySchedule:
 
         self.assignment_manager.add(assignment)
 
+    def remove_task(self, task_id: ID) -> None:
+        removed_assignments = []
+        for assignment_id, assignment in self.assignment_manager.all():
+            if assignment.task_id == task_id:
+                removed_assignments.append(assignment_id)
+
+        for assignment_id in removed_assignments:
+            self.assignment_manager.remove(assignment_id)
+
+        self.task_manager.remove(task_id)
+
+    def remove_employee(self, employee_id: ID) -> None:
+        removed_assignments = []
+        for assignment_id, assignment in self.assignment_manager.all():
+            if assignment.employee_id == employee_id:
+                removed_assignments.append(assignment_id)
+
+        for assignment_id in removed_assignments:
+            self.assignment_manager.remove(assignment_id)
+
     def clear(self) -> None:
         self.task_manager.clear()
         self.assignment_manager.clear()
@@ -114,13 +134,19 @@ class ScheduleModel:
         self.employee_manager.remove(employee_id)
 
         for weekday in Weekday:
-            daily_schedule = self.daily_schedules[weekday]
-            removed_assignments = []
-            for id, assignment in daily_schedule.assignment_manager.all():
-                if assignment.employee_id == employee_id:
-                    removed_assignments.append(id)
-            for id in removed_assignments:
-                daily_schedule.assignment_manager.remove(id)
+            self.get_daily_schedule(weekday=weekday).remove_employee(employee_id)
+
+    def add_task(self, weekday: Weekday, task: Task) -> None:
+        self.get_daily_schedule(weekday=weekday).task_manager.add(task)
+
+    def set_task(self, weekday: Weekday, task_id: ID, task: Task) -> None:
+        self.get_daily_schedule(weekday=weekday).task_manager.set(task_id, task)
+
+    def remove_task(self, weekday: Weekday, task_id: ID) -> None:
+        self.get_daily_schedule(weekday=weekday).remove_task(task_id)
+
+    def add_assignment(self, weekday: Weekday, assignment: Assignment) -> None:
+        return self.get_daily_schedule(weekday=weekday).add_assignment(assignment)
 
     def all_employees(self) -> list[tuple[ID, Employee]]:
         return self.employee_manager.all()
@@ -130,9 +156,6 @@ class ScheduleModel:
 
     def all_assignments(self, weekday: Weekday) -> list[tuple[ID, Assignment]]:
         return self.get_daily_schedule(weekday=weekday).assignment_manager.all()
-
-    def add_assignment(self, weekday: Weekday, assignment: Assignment) -> None:
-        return self.get_daily_schedule(weekday=weekday).add_assignment(assignment)
 
     def compute_warnings(self) -> list[ScheduleWarning]:
         warnings = []

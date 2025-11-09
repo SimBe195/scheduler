@@ -37,3 +37,14 @@ class TaskPickerDialog(QDialog):
             return None
 
         return current_item.data(Qt.ItemDataRole.UserRole)
+
+
+def pick_task(tasks: list[tuple[ID, Task]]) -> ID | None:
+    if not tasks:
+        return None
+
+    dialog = TaskPickerDialog(tasks=tasks)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+
+    return dialog.selected_task()

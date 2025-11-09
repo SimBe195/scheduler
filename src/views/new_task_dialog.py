@@ -18,7 +18,7 @@ from src.timespan import GroupTimespan
 from .new_timeslot_dialog import NewTimeslotDialog
 
 
-class NewTaskDialog(QDialog):
+class TaskEntryDialog(QDialog):
     def __init__(self, task: Task | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Neue Aufgabe")
