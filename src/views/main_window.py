@@ -34,7 +34,7 @@ from src.views.confirm_dialog import confirm
 from src.views.day_selection_panel import DaySelectionPanel
 
 from .employee_panel import EmployeePanel
-from .new_task_dialog import TaskEntryDialog
+from .task_entry_dialog import TaskEntryDialog
 from .task_picker_dialog import pick_task
 from .warning_panel import WarningPanel
 
@@ -132,8 +132,8 @@ class MainWindow(QMainWindow):
         self._create_task_button = QPushButton("Neue Aufgabe")
         self._top_button_layout.addWidget(self._create_task_button)
 
-        self._modify_task_button = QPushButton("Aufgabe bearbeiten")
-        self._top_button_layout.addWidget(self._modify_task_button)
+        self._edit_task_button = QPushButton("Aufgabe bearbeiten")
+        self._top_button_layout.addWidget(self._edit_task_button)
 
         self._remove_task_button = QPushButton("Aufgabe löschen")
         self._top_button_layout.addWidget(self._remove_task_button)
@@ -160,7 +160,7 @@ class MainWindow(QMainWindow):
         self._act_quit.triggered.connect(self.close)
 
         self._create_task_button.clicked.connect(self._on_task_created)
-        self._modify_task_button.clicked.connect(self._on_task_modified)
+        self._edit_task_button.clicked.connect(self._on_task_modified)
         self._remove_task_button.clicked.connect(self._on_task_removed)
 
     def _set_dirty(self, dirty: bool) -> None:
@@ -284,7 +284,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
-        daily_schedule.modify_task(task_id, dialog.get_task())
+        daily_schedule.edit_task(task_id, dialog.get_task())
 
         self._refresh(weekday=current_day, dirty=True)
 

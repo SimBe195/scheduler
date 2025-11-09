@@ -72,7 +72,7 @@ class DailySchedule:
 
         self.assignment_manager.add(assignment)
 
-    def modify_task(self, task_id: ID, task: Task) -> None:
+    def edit_task(self, task_id: ID, task: Task) -> None:
         if not self.task_manager.has_id(task_id):
             self.task_manager.set(task_id, task)
             return

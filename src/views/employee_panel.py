@@ -47,13 +47,13 @@ class EmployeePanel(QWidget):
 
         self._header_layout.addWidget(self._label)
 
-        self._modify_button = QPushButton("✏️")
-        self._modify_button.setFont(font)
-        self._modify_button.setFlat(False)
-        self._modify_button.setMaximumSize(QSize(25, 25))
-        self._modify_button.setEnabled(False)
-        self._modify_button.clicked.connect(self._on_modify_clicked)
-        self._header_layout.addWidget(self._modify_button)
+        self._edit_button = QPushButton("✏️")
+        self._edit_button.setFont(font)
+        self._edit_button.setFlat(False)
+        self._edit_button.setMaximumSize(QSize(25, 25))
+        self._edit_button.setEnabled(False)
+        self._edit_button.clicked.connect(self._on_edit_clicked)
+        self._header_layout.addWidget(self._edit_button)
 
         self._create_button = QPushButton("+")
         self._create_button.setFont(font)
@@ -116,7 +116,7 @@ class EmployeePanel(QWidget):
                 self._employee_list.setCurrentItem(item)
 
     def _on_selection_changed(self, current: QListWidgetItem | None, _: QListWidgetItem) -> None:
-        self._modify_button.setEnabled(current is not None)
+        self._edit_button.setEnabled(current is not None)
         self._remove_button.setEnabled(current is not None)
 
         for i in range(self._employee_list.count()):
@@ -139,7 +139,7 @@ class EmployeePanel(QWidget):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.employee_created.emit(dialog.get_employee())
 
-    def _on_modify_clicked(self) -> None:
+    def _on_edit_clicked(self) -> None:
         current_item = self._employee_list.currentItem()
         if current_item is None:
             return
@@ -164,7 +164,7 @@ class EmployeePanel(QWidget):
         if not item:
             return
         self._employee_list.setCurrentItem(item)
-        self._on_modify_clicked()
+        self._on_edit_clicked()
 
     def _on_list_context_menu(self, pos: QPoint) -> None:
         item = self._employee_list.itemAt(pos)
@@ -184,6 +184,6 @@ class EmployeePanel(QWidget):
         if chosen == add_act:
             self._on_create_clicked()
         elif chosen == edit_act:
-            self._on_modify_clicked()
+            self._on_edit_clicked()
         elif chosen == remove_act:
             self._on_remove_clicked()

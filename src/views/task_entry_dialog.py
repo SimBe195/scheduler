@@ -43,6 +43,7 @@ class TaskEntryDialog(QDialog):
         self._timeslot_list = QListWidget()
         self._timeslot_list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self._timeslot_list.setMinimumHeight(150)
+        self._timeslot_list.itemDoubleClicked.connect(self.on_edit_slot)
         main_layout.addWidget(self._timeslot_list)
 
         if task is not None:
@@ -52,19 +53,28 @@ class TaskEntryDialog(QDialog):
                 self._timeslot_list.addItem(item)
 
         slot_buttons_layout = QHBoxLayout()
+        main_layout.addLayout(slot_buttons_layout)
+
         self._add_slot_button = QPushButton("Slot hinzufügen...")
-        self._add_slot_button.clicked.connect(self.on_add_slot_clicked)
+        self._add_slot_button.clicked.connect(self.on_add_slot)
         slot_buttons_layout.addWidget(self._add_slot_button)
 
+        self._edit_slot_button = QPushButton("Slot bearbeiten...")
+        self._edit_slot_button.setEnabled(False)
+        self._edit_slot_button.clicked.connect(lambda: self.on_edit_slot(self._timeslot_list.currentItem()))
+        slot_buttons_layout.addWidget(self._edit_slot_button)
+
         self._remove_slot_button = QPushButton("Slot entfernen")
-        self._remove_slot_button.clicked.connect(self.on_remove_slot_clicked)
         self._remove_slot_button.setEnabled(False)
+        self._remove_slot_button.clicked.connect(self.on_remove_slot)
+        slot_buttons_layout.addWidget(self._remove_slot_button)
+
+        self._timeslot_list.itemSelectionChanged.connect(
+            lambda: self._edit_slot_button.setEnabled(len(self._timeslot_list.selectedItems()) > 0)
+        )
         self._timeslot_list.itemSelectionChanged.connect(
             lambda: self._remove_slot_button.setEnabled(len(self._timeslot_list.selectedItems()) > 0)
         )
-        slot_buttons_layout.addWidget(self._remove_slot_button)
-
-        main_layout.addLayout(slot_buttons_layout)
 
         main_layout.addStretch(1)
 
@@ -75,25 +85,66 @@ class TaskEntryDialog(QDialog):
 
         self.adjustSize()
 
+    def _slot_key(self, slot: GroupTimespan) -> tuple[int, int]:
+        return slot.start.hour() * 60 + slot.start.minute(), slot.end.hour() * 60 + slot.end.minute()
+
+    def _slot_at_index(self, index: int) -> GroupTimespan:
+        return self._timeslot_list.item(index).data(Qt.ItemDataRole.UserRole)
+
+    def _collect_slots(self, exclude_idx: int | None = None) -> list[GroupTimespan]:
+        slots = []
+        for i in range(self._timeslot_list.count()):
+            if exclude_idx is not None and i == exclude_idx:
+                continue
+            slots.append(self._slot_at_index(i))
+        return slots
+
+    def _insert_slot_sorted(self, slot: GroupTimespan) -> None:
+        text = self.format_timeslot(slot)
+
+        idx = 0
+        key = self._slot_key(slot)
+        while idx < self._timeslot_list.count():
+            if key < self._slot_key(self._slot_at_index(idx)):
+                break
+            idx += 1
+
+        item = QListWidgetItem(text)
+        item.setData(Qt.ItemDataRole.UserRole, slot)
+        self._timeslot_list.insertItem(idx, item)
+
     def format_timeslot(self, timeslot: GroupTimespan) -> str:
         if timeslot.min_people == timeslot.max_people:
-            return f"{timeslot.start.toString('hh:mm')} - {timeslot.end.toString('hh:mm')}h ({timeslot.min_people} Personen)"
-        return f"{timeslot.start.toString('hh:mm')} - {timeslot.end.toString('hh:mm')} ({timeslot.min_people} bis {timeslot.max_people} Personen)"
+            return f"{timeslot} ({timeslot.min_people} Personen)"
+        return f"{timeslot} ({timeslot.min_people} bis {timeslot.max_people} Personen)"
 
-    def on_add_slot_clicked(self) -> None:
-        dialog = NewTimeslotDialog()
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            timeslot = dialog.get_timeslot()
-            item = QListWidgetItem(self.format_timeslot(timeslot))
-            item.setData(Qt.ItemDataRole.UserRole, timeslot)
-            self._timeslot_list.addItem(item)
+    def on_add_slot(self) -> None:
+        dialog = NewTimeslotDialog(other_slots=self._collect_slots())
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._insert_slot_sorted(dialog.get_timeslot())
 
-    def on_remove_slot_clicked(self) -> None:
+    def on_remove_slot(self) -> None:
         current_item = self._timeslot_list.currentItem()
         if current_item is None:
             return
         index = self._timeslot_list.row(current_item)
         self._timeslot_list.takeItem(index)
+
+    def on_edit_slot(self, item: QListWidgetItem | None) -> None:
+        if not item:
+            return
+
+        row = self._timeslot_list.row(item)
+        slot = self._slot_at_index(row)
+
+        dialog = NewTimeslotDialog(slot=slot, other_slots=self._collect_slots(exclude_idx=row))
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        new_slot = dialog.get_timeslot()
+
+        self._timeslot_list.takeItem(row)
+        self._insert_slot_sorted(new_slot)
 
     def get_task(self) -> Task:
         return Task(
