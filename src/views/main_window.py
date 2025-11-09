@@ -101,7 +101,7 @@ class MainWindow(QMainWindow):
 
     @override
     def resizeEvent(self, event: QResizeEvent) -> None:
-        self._refresh(dirty=False)
+        self._refresh()
         event.accept()
 
     def _setup_file_menu(self) -> None:
