@@ -27,6 +27,7 @@ class EmployeePanel(QWidget):
     employee_edited = Signal(ID, Employee)
     employee_removed = Signal(ID)
     employee_selected = Signal(ID)
+    show_employee_overview = Signal(ID)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -52,14 +53,14 @@ class EmployeePanel(QWidget):
         self._edit_button.setFlat(False)
         self._edit_button.setMaximumSize(QSize(25, 25))
         self._edit_button.setEnabled(False)
-        self._edit_button.clicked.connect(self._on_edit_clicked)
+        self._edit_button.clicked.connect(self._on_edit)
         self._header_layout.addWidget(self._edit_button)
 
         self._create_button = QPushButton("+")
         self._create_button.setFont(font)
         self._create_button.setFlat(False)
         self._create_button.setMaximumSize(QSize(25, 25))
-        self._create_button.clicked.connect(self._on_create_clicked)
+        self._create_button.clicked.connect(self._on_create)
         self._header_layout.addWidget(self._create_button)
 
         self._remove_button = QPushButton("-")
@@ -67,7 +68,7 @@ class EmployeePanel(QWidget):
         self._remove_button.setFlat(False)
         self._remove_button.setMaximumSize(QSize(25, 25))
         self._remove_button.setEnabled(False)
-        self._remove_button.clicked.connect(self._on_remove_clicked)
+        self._remove_button.clicked.connect(self._on_remove)
         self._header_layout.addWidget(self._remove_button)
 
         self._employee_list = QListWidget()
@@ -134,12 +135,12 @@ class EmployeePanel(QWidget):
             current_employee_id = current.data(Qt.ItemDataRole.UserRole)
         self.employee_selected.emit(current_employee_id)
 
-    def _on_create_clicked(self) -> None:
+    def _on_create(self) -> None:
         dialog = NewEmployeeDialog()
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.employee_created.emit(dialog.get_employee())
 
-    def _on_edit_clicked(self) -> None:
+    def _on_edit(self) -> None:
         current_item = self._employee_list.currentItem()
         if current_item is None:
             return
@@ -149,7 +150,7 @@ class EmployeePanel(QWidget):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.employee_edited.emit(employee_id, dialog.get_employee())
 
-    def _on_remove_clicked(self) -> None:
+    def _on_remove(self) -> None:
         current_item = self._employee_list.currentItem()
         if current_item is None:
             return
@@ -160,11 +161,16 @@ class EmployeePanel(QWidget):
             self.employee_removed.emit(employee_id)
             self._employee_list.takeItem(index)
 
+    def _on_show_overview(self) -> None:
+        current_item = self._employee_list.currentItem()
+        if current_item is not None:
+            self.show_employee_overview.emit(current_item.data(Qt.ItemDataRole.UserRole))
+
     def _on_item_double_clicked(self, item: QListWidgetItem | None) -> None:
         if not item:
             return
         self._employee_list.setCurrentItem(item)
-        self._on_edit_clicked()
+        self._on_show_overview()
 
     def _on_list_context_menu(self, pos: QPoint) -> None:
         item = self._employee_list.itemAt(pos)
@@ -173,17 +179,21 @@ class EmployeePanel(QWidget):
         add_act = menu.addAction("Mitarbeiter hinzufügen")
         edit_act = menu.addAction("Mitarbeiter bearbeiten")
         remove_act = menu.addAction("Mitarbeiter entfernen")
+        show_overview_act = menu.addAction("Übersicht anzeigen")
 
         if item is None:
             edit_act.setEnabled(False)
             remove_act.setEnabled(False)
+            show_overview_act.setEnabled(False)
         else:
             self._employee_list.setCurrentItem(item)
 
         chosen = menu.exec(self._employee_list.viewport().mapToGlobal(pos))
         if chosen == add_act:
-            self._on_create_clicked()
+            self._on_create()
         elif chosen == edit_act:
-            self._on_edit_clicked()
+            self._on_edit()
         elif chosen == remove_act:
-            self._on_remove_clicked()
+            self._on_remove()
+        elif chosen == show_overview_act:
+            self._on_show_overview()

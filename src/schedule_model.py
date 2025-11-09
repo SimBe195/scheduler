@@ -17,6 +17,13 @@ class DailySchedule:
         self.task_manager = Manager[Task]()
         self.assignment_manager = Manager[Assignment]()
 
+    def assignments_for_employee(self, employee_id: ID) -> list[tuple[ID, Assignment]]:
+        result = []
+        for assignment_id, assignment in self.assignment_manager.all():
+            if assignment.employee_id == employee_id:
+                result.append((assignment_id, assignment))
+        return result
+
     def employee_assigned_minutes(self, employee_id: ID) -> float:
         total_minutes = 0
         for _, assignment in self.assignment_manager.all():

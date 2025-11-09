@@ -32,6 +32,7 @@ from src.schedule_model import AssignmentFailedException, ScheduleModel
 from src.types import ID, Weekday
 from src.views.confirm_dialog import confirm
 from src.views.day_selection_panel import DaySelectionPanel
+from src.views.employee_overview_dialog import EmployeeOverviewDialog
 
 from .employee_panel import EmployeePanel
 from .task_entry_dialog import TaskEntryDialog
@@ -151,6 +152,7 @@ class MainWindow(QMainWindow):
         self._employee_panel.employee_created.connect(self._on_employee_created)
         self._employee_panel.employee_edited.connect(self._on_employee_edited)
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
+        self._employee_panel.show_employee_overview.connect(self._on_employee_overview)
 
         self._act_new.triggered.connect(self._on_file_new)
         self._act_open.triggered.connect(self._on_file_open)
@@ -260,6 +262,9 @@ class MainWindow(QMainWindow):
     def _on_employee_created(self, employee: Employee) -> None:
         self._schedule_model.add_employee(employee)
         self._refresh(dirty=True)
+
+    def _on_employee_overview(self, employee_id: ID) -> None:
+        EmployeeOverviewDialog(schedule_model=self._schedule_model, employee_id=employee_id, parent=self).exec()
 
     def _on_task_created(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
