@@ -17,6 +17,15 @@ class Timespan:
     def overlaps(self, other: "Timespan") -> bool:
         return self.overlap_minutes(other) > 0
 
+    def intersection(self, other: "Timespan") -> "Timespan | None":
+        start = max(self.start, other.start)
+        end = min(self.end, other.end)
+
+        if start >= end:
+            return None
+
+        return Timespan(start, end)
+
     def overlap_minutes(self, other: "Timespan") -> float:
         return max(self.start, other.start).secsTo(min(self.end, other.end)) / 60
 

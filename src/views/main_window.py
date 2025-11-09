@@ -284,7 +284,8 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
-        daily_schedule.task_manager.set(task_id, dialog.get_task())
+        daily_schedule.modify_task(task_id, dialog.get_task())
+
         self._refresh(weekday=current_day, dirty=True)
 
     def _on_task_removed(self) -> None:

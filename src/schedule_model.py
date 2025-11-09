@@ -72,6 +72,33 @@ class DailySchedule:
 
         self.assignment_manager.add(assignment)
 
+    def modify_task(self, task_id: ID, task: Task) -> None:
+        if not self.task_manager.has_id(task_id):
+            self.task_manager.set(task_id, task)
+            return
+
+        removed_assignments = []
+        new_assignments = []
+        for assignment_id, assignment in self.assignment_manager.all():
+            if assignment.task_id != task_id:
+                continue
+            removed_assignments.append(assignment_id)
+
+            for slot in task.slots:
+                intersection = assignment.timespan.intersection(slot)
+                if intersection is not None:
+                    new_assignments.append(
+                        Assignment(employee_id=assignment.employee_id, task_id=task_id, timespan=intersection)
+                    )
+
+        for assignment_id in removed_assignments:
+            self.assignment_manager.remove(assignment_id)
+
+        for assignment in new_assignments:
+            self.assignment_manager.add(assignment)
+
+        self.task_manager.set(task_id, task)
+
     def remove_task(self, task_id: ID) -> None:
         removed_assignments = []
         for assignment_id, assignment in self.assignment_manager.all():
