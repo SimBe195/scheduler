@@ -1,50 +1,41 @@
 import json
-import functools
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QMetaObject, QRect, QSize, Qt, QTime
+from PySide6.QtCore import QMetaObject, QRect
 from PySide6.QtGui import (
     QCloseEvent,
-    QResizeEvent,
-    QColor,
     QFont,
+    QResizeEvent,
 )
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QMainWindow,
     QMenuBar,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpacerItem,
     QStatusBar,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from src.assignment import Assignment
 from src.employee import Employee
+from src.io.export_pdf import export_schedule_to_pdf
 from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
 from src.schedule_model import ScheduleModel
-from src.timespan import Timespan
 from src.types import ID, Weekday
-from src.views.employee_panel import EmployeePanel
-from src.warnings import SEVERITY_MAP, Severity
-from src.io.export_pdf import export_schedule_to_pdf
+from src.views.day_selection_panel import DaySelectionPanel
 
+from .employee_panel import EmployeePanel
 from .new_task_dialog import NewTaskDialog
-from .schedule_widget import ScheduleWidget
 from .task_picker_dialog import TaskPickerDialog
-from .time_header_widget import TimeHeaderWidget
+from .warning_panel import WarningPanel
 
 WIDTH = 1368
 HEIGHT = 862
@@ -77,13 +68,19 @@ class MainWindow(QMainWindow):
         self._setup_top_panel()
 
         self._main_layout = QHBoxLayout()
+        self._verticalLayout.addLayout(self._main_layout)
 
-        self._employee_panel = EmployeePanel(self._centralwidget)
+        self._employee_panel = EmployeePanel()
         self._main_layout.addWidget(self._employee_panel)
 
-        self._setup_schedule_panel()
-        self._setup_warning_panel()
-        self._verticalLayout.addLayout(self._main_layout)
+        self._schedule_layout = QVBoxLayout()
+        self._main_layout.addLayout(self._schedule_layout)
+
+        self._day_selection_panel = DaySelectionPanel()
+        self._schedule_layout.addWidget(self._day_selection_panel)
+
+        self._warning_panel = WarningPanel(self._centralwidget)
+        self._schedule_layout.addWidget(self._warning_panel)
 
         self.setCentralWidget(self._centralwidget)
         self._menubar = QMenuBar(self)
@@ -144,79 +141,19 @@ class MainWindow(QMainWindow):
 
         self._verticalLayout.addLayout(self._top_layout)
 
-    def _setup_warning_panel(self) -> None:
-        self._warning_layout = QVBoxLayout()
-        self._warning_label = QLabel(self._centralwidget)
-
-        self._warning_layout.addWidget(self._warning_label)
-
-        self._warning_list = QListWidget(self._centralwidget)
-        sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        sizePolicy1.setHorizontalStretch(0)
-        sizePolicy1.setVerticalStretch(0)
-        sizePolicy1.setHeightForWidth(self._warning_list.sizePolicy().hasHeightForWidth())
-        self._warning_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        self._warning_list.setSizePolicy(sizePolicy1)
-
-        self._warning_layout.addWidget(self._warning_list)
-
-        self._schedule_layout.addLayout(self._warning_layout)
-
-    def _setup_schedule_panel(self) -> None:
-        self._schedule_layout = QVBoxLayout()
-        self._day_selection = QTabWidget(self._centralwidget)
-        self._day_selection.setMinimumSize(QSize(1100, 0))
-
-        self._weekday_widgets = {}
-        self._schedule_views = {}
-
-        for weekday in Weekday:
-            tab = QWidget()
-
-            tab_layout = QVBoxLayout()
-
-            schedule_view = ScheduleWidget()
-
-            schedule_scroll_area = QScrollArea()
-            schedule_scroll_area.setWidgetResizable(True)
-            schedule_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            schedule_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-            schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-            schedule_scroll_area.setWidget(schedule_view)
-
-            header = TimeHeaderWidget(schedule_view)
-
-            tab_layout.addWidget(header)
-            tab_layout.addWidget(schedule_scroll_area)
-
-            tab.setLayout(tab_layout)
-            self._day_selection.addTab(tab, "")
-            self._schedule_views[weekday] = schedule_view
-            self._weekday_widgets[weekday] = tab
-
-        self._day_selection.setCurrentIndex(0)
-        self._schedule_layout.addWidget(self._day_selection)
-        self._main_layout.addLayout(self._schedule_layout)
-
     def _translate_ui(self):
         self.setWindowTitle("Zeitplan Manager")
         self._title_label.setText("Zeitplan Manager")
         self._create_task_button.setText("Neue Aufgabe")
         self._modify_task_button.setText("Aufgabe bearbeiten")
         self._remove_task_button.setText("Aufgabe löschen")
-        for weekday in Weekday:
-            self._day_selection.setTabText(self._day_selection.indexOf(self._weekday_widgets[weekday]), weekday.value)
-        self._warning_label.setText("Warnungen")
 
     def _connect_signals(self) -> None:
-        for weekday in Weekday:
-            view = self._schedule_views[weekday]
-            view.assignment_created.connect(functools.partial(self.on_assignment_created, weekday))
-            view.assignment_deleted.connect(functools.partial(self.on_assignment_deleted, weekday))
+        self._day_selection_panel.current_day_changed.connect(self._refresh_view_for_day)
+        self._day_selection_panel.assignment_created.connect(self._on_assignment_created)
+        self._day_selection_panel.assignment_deleted.connect(self._on_assignment_deleted)
 
-        self._day_selection.currentChanged.connect(self.on_day_changed)
-
-        self._employee_panel.employee_selected.connect(self.on_employee_selection_changed)
+        self._employee_panel.employee_selected.connect(self._on_employee_selection_changed)
         self._employee_panel.employee_created.connect(self._on_employee_created)
         self._employee_panel.employee_modified.connect(self._on_employee_modified)
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
@@ -275,45 +212,13 @@ class MainWindow(QMainWindow):
         self._employee_panel.set_employees(employees)
 
     def _refresh_warning_panel(self) -> None:
-        self._warning_list.clear()
-
-        warnings = self._schedule_model.compute_warnings()
-
-        if not warnings:
-            self._warning_list.addItem(QListWidgetItem("Keine Warnungen!"))
-            return
-
-        def color_for(sev: Severity) -> QColor:
-            if sev == Severity.INFO:
-                return QColor(90, 90, 90)
-            elif sev == Severity.WARNING:
-                return QColor(220, 140, 0)
-            elif sev == Severity.ERROR:
-                return QColor(200, 0, 0)
-
-        def symbol_for(sev: Severity) -> str:
-            if sev == Severity.INFO:
-                return "ℹ️"
-            elif sev == Severity.WARNING:
-                return "⚠️"
-            elif sev == Severity.ERROR:
-                return "❌"
-
-        for warning in warnings:
-            severity = SEVERITY_MAP[warning.warning_type]
-            item = QListWidgetItem(f"{symbol_for(severity)} {warning.message}")
-            item.setForeground(color_for(severity))
-
-            self._warning_list.addItem(item)
+        self._warning_panel.set_warnings(self._schedule_model.compute_warnings())
 
     def _refresh_view_for_day(self, weekday: Weekday) -> None:
-        view = self._schedule_views[weekday]
-
-        view.set_employees(self._schedule_model.employee_manager.all())
-
+        self._day_selection_panel.set_employees(self._schedule_model.employee_manager.all())
         schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
-        view.set_tasks(schedule.task_manager.all())
-        view.set_assignments(schedule.assignment_manager.all())
+        self._day_selection_panel.set_tasks(weekday, schedule.task_manager.all())
+        self._day_selection_panel.set_assignments(weekday, schedule.assignment_manager.all())
 
         self.updateGeometry()
 
@@ -331,26 +236,16 @@ class MainWindow(QMainWindow):
         self._refresh_warning_panel()
         self._set_dirty(dirty)
 
-    def on_employee_selection_changed(self, employee_id: ID) -> None:
-        for view in self._schedule_views.values():
-            view.set_current_employee_id(employee_id)
+    def _on_employee_selection_changed(self, employee_id: ID) -> None:
+        self._day_selection_panel.set_current_employee(employee_id)
 
-    def on_assignment_created(
-        self, weekday: Weekday, task_id: ID, employee_id: ID, start_time: QTime, end_time: QTime
-    ) -> None:
-
-        new_assignment = Assignment(
-            employee_id=employee_id,
-            task_id=task_id,
-            timespan=Timespan(start=start_time, end=end_time),
-        )
-
+    def _on_assignment_created(self, weekday: Weekday, assignment: Assignment) -> None:
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
-        if daily_schedule.assignment_is_possible(new_assignment):
-            daily_schedule.assignment_manager.add(new_assignment)
+        if daily_schedule.assignment_is_possible(assignment):
+            daily_schedule.assignment_manager.add(assignment)
         self.refresh(weekday=weekday, dirty=True)
 
-    def on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
+    def _on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
         self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
         self.refresh(weekday=weekday, dirty=True)
 
@@ -367,16 +262,17 @@ class MainWindow(QMainWindow):
         self.refresh(dirty=True)
 
     def on_new_task_clicked(self) -> None:
+        current_day = self._day_selection_panel.get_current_day()
+
         dialog = NewTaskDialog()
         if dialog.exec() == QDialog.DialogCode.Accepted:
             task = dialog.get_task()
 
-            current_day = list(Weekday)[self._day_selection.currentIndex()]
             self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.add(task)
             self.refresh(weekday=current_day, dirty=True)
 
     def on_modify_task_clicked(self) -> None:
-        current_day = list(Weekday)[self._day_selection.currentIndex()]
+        current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
         tasks = daily_schedule.task_manager.all()
@@ -408,13 +304,12 @@ class MainWindow(QMainWindow):
             for id in removed_assignments:
                 daily_schedule.assignment_manager.remove(id)
 
-            current_day = list(Weekday)[self._day_selection.currentIndex()]
             self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.set(task_id, task)
 
             self.refresh(weekday=current_day, dirty=True)
 
     def on_remove_task_clicked(self) -> None:
-        current_day = list(Weekday)[self._day_selection.currentIndex()]
+        current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
         tasks = daily_schedule.task_manager.all()

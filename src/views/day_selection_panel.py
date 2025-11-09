@@ -1,0 +1,82 @@
+from PySide6.QtCore import QSize, Signal
+from PySide6.QtGui import Qt
+from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+
+from src.assignment import Assignment
+from src.employee import Employee
+from src.task import Task
+from src.types import ID, Weekday
+from src.views.time_header_widget import TimeHeaderWidget
+from .schedule_widget import ScheduleWidget
+
+
+class DaySelectionPanel(QWidget):
+    current_day_changed = Signal(Weekday)
+    assignment_created = Signal(Weekday, Assignment)
+    assignment_deleted = Signal(Weekday, ID)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+
+        self._layout = QVBoxLayout()
+        self.setLayout(self._layout)
+
+        self._tabs = QTabWidget(self)
+        self._tabs.setMinimumSize(QSize(1100, 0))
+        self._layout.addWidget(self._tabs)
+
+        self._schedule_views = {}
+
+        for weekday in Weekday:
+            tab = QWidget()
+
+            tab_layout = QVBoxLayout()
+
+            schedule_view = ScheduleWidget()
+            schedule_view.assignment_created.connect(self._on_assignment_created)
+            schedule_view.assignment_deleted.connect(self._on_assignment_deleted)
+
+            schedule_scroll_area = QScrollArea()
+            schedule_scroll_area.setWidgetResizable(True)
+            schedule_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            schedule_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+            schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+            schedule_scroll_area.setWidget(schedule_view)
+
+            header = TimeHeaderWidget(schedule_view)
+
+            tab_layout.addWidget(header)
+            tab_layout.addWidget(schedule_scroll_area)
+
+            tab.setLayout(tab_layout)
+            self._tabs.addTab(tab, weekday.value)
+            self._schedule_views[weekday] = schedule_view
+
+        self._tabs.setCurrentIndex(0)
+        self._tabs.currentChanged.connect(self._on_current_changed)
+
+    def get_current_day(self) -> Weekday:
+        return list(Weekday)[self._tabs.currentIndex()]
+
+    def _on_current_changed(self, current: int) -> None:
+        self.current_day_changed.emit(list(Weekday)[current])
+
+    def _on_assignment_created(self, assignment: Assignment) -> None:
+        self.assignment_created.emit(self.get_current_day(), assignment)
+
+    def _on_assignment_deleted(self, assignment_id: ID) -> None:
+        self.assignment_deleted.emit(self.get_current_day(), assignment_id)
+
+    def set_current_employee(self, employee_id: ID) -> None:
+        for view in self._schedule_views.values():
+            view.set_current_employee_id(employee_id)
+
+    def set_employees(self, employees: list[tuple[ID, Employee]]) -> None:
+        for weekday in Weekday:
+            self._schedule_views[weekday].set_employees(employees)
+
+    def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]]) -> None:
+        self._schedule_views[weekday].set_tasks(tasks)
+
+    def set_assignments(self, weekday: Weekday, assignments: list[tuple[ID, Assignment]]) -> None:
+        self._schedule_views[weekday].set_assignments(assignments)

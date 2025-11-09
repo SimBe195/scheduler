@@ -25,8 +25,7 @@ TIME_INTERVAL_MINUTES = 30
 
 
 class ScheduleWidget(QWidget):
-
-    assignment_created = Signal(ID, ID, QTime, QTime)
+    assignment_created = Signal(Assignment)
     assignment_deleted = Signal(ID)
 
     def __init__(
@@ -157,7 +156,7 @@ class ScheduleWidget(QWidget):
 
         if cropped_timespan is not None:
             self.assignment_created.emit(
-                self._drag_task_id, self._current_employee_id, cropped_timespan.start, cropped_timespan.end
+                Assignment(employee_id=self._current_employee_id, task_id=self._drag_task_id, timespan=cropped_timespan)
             )
 
         self._is_dragging = False
@@ -199,7 +198,9 @@ class ScheduleWidget(QWidget):
             )
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 timespan = dialog.get_timespan()
-                self.assignment_created.emit(task_id, self._current_employee_id, timespan.start, timespan.end)
+                self.assignment_created.emit(
+                    Assignment(employee_id=self._current_employee_id, task_id=task_id, timespan=timespan)
+                )
             event.accept()
             return
 
@@ -218,7 +219,9 @@ class ScheduleWidget(QWidget):
                 if dialog.exec() == QDialog.DialogCode.Accepted:
                     timespan = dialog.get_timespan()
                     self.assignment_deleted.emit(assignment_id)
-                    self.assignment_created.emit(task_id, assignment.employee_id, timespan.start, timespan.end)
+                    self.assignment_created.emit(
+                        Assignment(employee_id=assignment.employee_id, task_id=task_id, timespan=timespan)
+                    )
                 event.accept()
                 return
 

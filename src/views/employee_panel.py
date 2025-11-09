@@ -82,9 +82,9 @@ class EmployeePanel(QWidget):
         self._employee_list.itemDoubleClicked.connect(self._on_item_double_clicked)
         self._employee_list.customContextMenuRequested.connect(self._on_list_context_menu)
 
-        self._employees: dict[ID, Employee] = {}
-
         self._layout.addWidget(self._employee_list)
+
+        self._employees: dict[ID, Employee] = {}
 
     def set_employees(self, employees: list[tuple[ID, Employee, int]]) -> None:
         current_id_item = self._employee_list.currentItem()
