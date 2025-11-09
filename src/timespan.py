@@ -17,6 +17,19 @@ class Timespan:
     def overlaps(self, other: "Timespan") -> bool:
         return self.overlap_minutes(other) > 0
 
+    def concurrent_overlaps(self, others: list["Timespan"]) -> int:
+        max_concurrent = 0
+        tick = self.start
+        while tick < self.end:
+            concurrent = 0
+            for other in others:
+                if other.contains(tick):
+                    concurrent += 1
+            max_concurrent = max(max_concurrent, concurrent)
+            tick = tick.addSecs(5 * 60)
+
+        return max_concurrent
+
     def intersection(self, other: "Timespan") -> "Timespan | None":
         start = max(self.start, other.start)
         end = min(self.end, other.end)

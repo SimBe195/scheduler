@@ -1,6 +1,7 @@
 from typing import override
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, QTime, Qt, Signal
 from PySide6.QtGui import (
+    QColor,
     QContextMenuEvent,
     QFont,
     QFontMetrics,
@@ -40,7 +41,7 @@ class ScheduleWidget(QWidget):
         self._font_metrics = QFontMetrics(self._font)
         self.color_palette = QPalette()
 
-        self.row_label_width = 0
+        self.row_label_width = 20
         self.row_height = self._font.pointSize() + 12
 
         self._tasks: dict[ID, Task] = {}
@@ -49,12 +50,13 @@ class ScheduleWidget(QWidget):
 
         self._row_task_ids: list[ID] = []
         self._task_id_to_start_row: dict[ID, int] = {}
+        self._task_id_to_light_rows: dict[ID, list[int]] = {}
+        self._task_id_to_mid_rows: dict[ID, list[int]] = {}
+        self._task_id_to_total_rows: dict[ID, int] = {}
 
         self._assignment_regions: dict[ID, QRectF] = {}
 
         self._current_employee_id = -1
-
-        self.row_label_width = 20
 
         self._is_dragging = False
         self._drag_start_pos = QPoint(0, 0)
@@ -82,7 +84,7 @@ class ScheduleWidget(QWidget):
 
         if self._ghost_rect and self._current_employee_id != -1:
             painter.save()
-            color = self._employees[self._current_employee_id].color
+            color = QColor(self._employees[self._current_employee_id].color)
             color.setAlpha(150)
             painter.fillRect(self._ghost_rect, color)
             painter.restore()
@@ -233,6 +235,66 @@ class ScheduleWidget(QWidget):
 
         event.ignore()
 
+    def _update_geometry(self) -> None:
+        if not self._tasks:
+            self.row_label_width = 20
+        else:
+            self.row_label_width = (
+                max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
+            )
+
+        self._task_id_to_start_row.clear()
+        self._task_id_to_light_rows.clear()
+        self._task_id_to_mid_rows.clear()
+        self._task_id_to_total_rows.clear()
+        self._row_task_ids.clear()
+
+        current_row = 0
+        for task_id, task in self._tasks.items():
+            task_assignment_timespans = [
+                assignment.timespan for assignment in self._assignments.values() if assignment.task_id == task_id
+            ]
+
+            light_rows = []
+            mid_rows = []
+            total_rows = 1
+
+            for slot in task.slots:
+                light_rows.append(slot.min_people)
+                mid_rows.append(
+                    min(max(slot.min_people, slot.concurrent_overlaps(task_assignment_timespans)) + 1, slot.max_people)
+                )
+                total_rows = max(total_rows, mid_rows[-1], slot.concurrent_overlaps(task_assignment_timespans))
+
+            self._task_id_to_start_row[task_id] = current_row
+            for _ in range(total_rows):
+                self._row_task_ids.append(task_id)
+
+            self._task_id_to_light_rows[task_id] = light_rows
+            self._task_id_to_mid_rows[task_id] = mid_rows
+            self._task_id_to_total_rows[task_id] = total_rows
+
+            current_row += self._task_id_to_total_rows[task_id]
+
+        self._assignment_regions.clear()
+
+        for assignment_id, assignment in self._assignments.items():
+            competing_regions = []
+            for other_id, other_region in self._assignment_regions.items():
+                if assignment.timespan.overlaps(self._assignments[other_id].timespan):
+                    competing_regions.append(other_region)
+
+            row = self._task_id_to_start_row[assignment.task_id]
+            rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
+            while any(rect.intersects(other_region) for other_region in competing_regions):
+                row += 1
+                rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
+
+            self._assignment_regions[assignment_id] = rect
+
+        self.setMinimumHeight(self._content_height())
+        self.updateGeometry()
+
     def _content_height(self) -> int:
         return max(1, len(self._row_task_ids)) * self.row_height
 
@@ -266,6 +328,8 @@ class ScheduleWidget(QWidget):
 
     def _task_slot_at_point(self, pos: QPoint) -> tuple[ID, Timespan] | None:
         row = pos.y() // self.row_height
+        if row >= len(self._row_task_ids):
+            return None
         task_id = self._row_task_ids[row]
         time = self._time_from_x(pos.x())
         for slot in self._tasks[task_id].slots:
@@ -284,54 +348,22 @@ class ScheduleWidget(QWidget):
     def set_current_employee_id(self, employee_id: ID) -> None:
         self._current_employee_id = employee_id
 
-    def set_tasks(self, tasks: list[tuple[ID, Task]]) -> None:
+    def set_tasks(self, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
         self._tasks = dict(tasks)
-        if not self._tasks:
-            self.row_label_width = 20
-        else:
-            self.row_label_width = (
-                max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
-            )
+        if update:
+            self._update_geometry()
+            self.update()
 
-        self._row_task_ids.clear()
-
-        current_row = 0
-        for task_id, task in self._tasks.items():
-            self._task_id_to_start_row[task_id] = current_row
-            concurrent_slots = task.max_concurrent
-
-            for _ in range(concurrent_slots):
-                self._row_task_ids.append(task_id)
-
-            current_row += concurrent_slots
-
-        self.update()
-        self.setMinimumHeight(self._content_height())
-        self.updateGeometry()
-
-    def set_employees(self, employees: list[tuple[ID, Employee]]) -> None:
+    def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
         self._employees = dict(employees)
-        self.update()
+        if update:
+            self.update()
 
-    def set_assignments(self, assignments: list[tuple[ID, Assignment]]) -> None:
+    def set_assignments(self, assignments: list[tuple[ID, Assignment]], update: bool = True) -> None:
         self._assignments = dict(assignments)
-        self._assignment_regions.clear()
-
-        for id, assignment in self._assignments.items():
-            competing_regions = []
-            for other_id, other_region in self._assignment_regions.items():
-                if assignment.timespan.overlaps(self._assignments[other_id].timespan):
-                    competing_regions.append(other_region)
-
-            row = self._task_id_to_start_row[assignment.task_id]
-            rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
-            while any(rect.intersects(other_region) for other_region in competing_regions):
-                row += 1
-                rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
-
-            self._assignment_regions[id] = rect
-
-        self.update()
+        if update:
+            self._update_geometry()
+            self.update()
 
     @property
     def grid_width(self) -> int:
@@ -346,37 +378,37 @@ class ScheduleWidget(QWidget):
         # Grid background
         painter.fillRect(self.row_label_width, 0, self.grid_width, self.height(), self.color_palette.dark())
 
-        # Task labels and horizontal lines
+        # Task labels, slot rectangles and horizontal lines
         font = QFont()
         font.setBold(True)
         painter.setFont(font)
-        current_row = 0
         for task_id, task in self._tasks.items():
-            concurrent = task.max_concurrent
             rect = QRect(
                 0,
-                current_row * self.row_height,
+                self._task_id_to_start_row[task_id] * self.row_height,
                 self.row_label_width,
-                self.row_height * concurrent,
+                self.row_height * self._task_id_to_total_rows[task_id],
             )
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, task.name)
 
-            y_pos = (current_row + concurrent) * self.row_height
+            y_pos = (self._task_id_to_start_row[task_id] + self._task_id_to_total_rows[task_id]) * self.row_height
             painter.drawLine(0, y_pos, self.row_label_width + self.grid_width, y_pos)
 
             # Empty slots
-            for slot in task.slots:
-                rect = self._get_rect_for_timespan(
-                    start_row=self._task_id_to_start_row[task_id], num_rows=slot.max_people, timespan=slot
-                )
-                painter.fillRect(rect, self.color_palette.mid())
+            for slot, light_rows, mid_rows in zip(
+                task.slots, self._task_id_to_light_rows[task_id], self._task_id_to_mid_rows[task_id]
+            ):
+                if mid_rows > 0:
+                    rect = self._get_rect_for_timespan(
+                        start_row=self._task_id_to_start_row[task_id], num_rows=mid_rows, timespan=slot
+                    )
+                    painter.fillRect(rect, self.color_palette.mid())
 
-                rect = self._get_rect_for_timespan(
-                    start_row=self._task_id_to_start_row[task_id], num_rows=slot.min_people, timespan=slot
-                )
-                painter.fillRect(rect, self.color_palette.light())
-
-            current_row += concurrent
+                if light_rows > 0:
+                    rect = self._get_rect_for_timespan(
+                        start_row=self._task_id_to_start_row[task_id], num_rows=light_rows, timespan=slot
+                    )
+                    painter.fillRect(rect, self.color_palette.light())
 
         # Time labels and vertical lines
         total_minutes = TIME_START.secsTo(TIME_END) / 60

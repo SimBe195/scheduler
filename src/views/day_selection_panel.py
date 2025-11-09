@@ -71,12 +71,12 @@ class DaySelectionPanel(QWidget):
         for view in self._schedule_views.values():
             view.set_current_employee_id(employee_id)
 
-    def set_employees(self, employees: list[tuple[ID, Employee]]) -> None:
+    def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
         for weekday in Weekday:
-            self._schedule_views[weekday].set_employees(employees)
+            self._schedule_views[weekday].set_employees(employees, update=update)
 
-    def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]]) -> None:
-        self._schedule_views[weekday].set_tasks(tasks)
+    def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
+        self._schedule_views[weekday].set_tasks(tasks, update=update)
 
-    def set_assignments(self, weekday: Weekday, assignments: list[tuple[ID, Assignment]]) -> None:
-        self._schedule_views[weekday].set_assignments(assignments)
+    def set_assignments(self, weekday: Weekday, assignments: list[tuple[ID, Assignment]], update: bool = True) -> None:
+        self._schedule_views[weekday].set_assignments(assignments, update=update)

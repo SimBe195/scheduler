@@ -1,4 +1,3 @@
-from PySide6.QtCore import QEvent
 from PySide6.QtGui import QPaintEvent, QPainter, Qt
 from PySide6.QtWidgets import QSizePolicy, QWidget
 

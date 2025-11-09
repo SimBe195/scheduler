@@ -209,9 +209,9 @@ class MainWindow(QMainWindow):
         self._warning_panel.set_warnings(self._schedule_model.compute_warnings())
 
     def _refresh_view_for_day(self, weekday: Weekday) -> None:
-        self._day_selection_panel.set_employees(self._schedule_model.all_employees())
-        self._day_selection_panel.set_tasks(weekday, self._schedule_model.all_tasks(weekday))
-        self._day_selection_panel.set_assignments(weekday, self._schedule_model.all_assignments(weekday))
+        self._day_selection_panel.set_employees(self._schedule_model.all_employees(), update=False)
+        self._day_selection_panel.set_tasks(weekday, self._schedule_model.all_tasks(weekday), update=False)
+        self._day_selection_panel.set_assignments(weekday, self._schedule_model.all_assignments(weekday), update=True)
 
         self.updateGeometry()
 
