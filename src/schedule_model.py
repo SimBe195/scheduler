@@ -8,6 +8,10 @@ from .types import ID, Weekday
 from .warnings import ScheduleWarning, WarningType
 
 
+class AssignmentFailedException(Exception):
+    pass
+
+
 class DailySchedule:
     def __init__(self):
         self.task_manager = Manager[Task]()
@@ -31,13 +35,16 @@ class DailySchedule:
 
         return False
 
-    def assignment_is_possible(self, assignment: Assignment) -> bool:
+    def add_assignment(self, assignment: Assignment) -> None:
         # Check whether the employee is assigned somewhere else at the same time
         for _, other_assignment in self.assignment_manager.all():
             if not assignment.timespan.overlaps(other_assignment.timespan):
                 continue
             if assignment.employee_id == other_assignment.employee_id:
-                return False
+                other_task = self.task_manager.get(other_assignment.task_id)
+                raise AssignmentFailedException(
+                    f'Zuteilung nicht möglich, da bereits eine andere Zuteilung zu Aufgabe "{other_task.name}" im Zeitraum {other_assignment.timespan} vorliegt.'
+                )
 
         # Check whether the maximum people count of the assigned task is broken
         task = self.task_manager.get(assignment.task_id)
@@ -45,7 +52,9 @@ class DailySchedule:
             if not slot.overlaps(assignment.timespan):
                 continue
             if slot.start > assignment.timespan.start or slot.end < assignment.timespan.end:
-                return False
+                raise AssignmentFailedException(
+                    f"Zeitraum {assignment.timespan} für Zuteilung passt nicht in Slot von {slot}."
+                )
             max_allowed = slot.max_people
             tick = assignment.timespan.start
             while tick < assignment.timespan.end:
@@ -56,10 +65,12 @@ class DailySchedule:
                     if other_assignment.timespan.contains(tick):
                         overlapped_assignments += 1
                 if overlapped_assignments >= max_allowed:
-                    return False
+                    raise AssignmentFailedException(
+                        f"Zuteilung nicht möglich, da zu Zeitpunkt {tick.toString('HH:mm')} bereits die maximale Personenzahl von {max_allowed} erreicht ist."
+                    )
                 tick = tick.addSecs(5 * 60)
 
-        return True
+        self.assignment_manager.add(assignment)
 
     def clear(self) -> None:
         self.task_manager.clear()
@@ -110,6 +121,18 @@ class ScheduleModel:
                     removed_assignments.append(id)
             for id in removed_assignments:
                 daily_schedule.assignment_manager.remove(id)
+
+    def all_employees(self) -> list[tuple[ID, Employee]]:
+        return self.employee_manager.all()
+
+    def all_tasks(self, weekday: Weekday) -> list[tuple[ID, Task]]:
+        return self.get_daily_schedule(weekday=weekday).task_manager.all()
+
+    def all_assignments(self, weekday: Weekday) -> list[tuple[ID, Assignment]]:
+        return self.get_daily_schedule(weekday=weekday).assignment_manager.all()
+
+    def add_assignment(self, weekday: Weekday, assignment: Assignment) -> None:
+        return self.get_daily_schedule(weekday=weekday).add_assignment(assignment)
 
     def compute_warnings(self) -> list[ScheduleWarning]:
         warnings = []

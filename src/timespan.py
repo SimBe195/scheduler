@@ -23,6 +23,9 @@ class Timespan:
     def __lt__(self, other: "Timespan") -> bool:
         return self.start < other.start
 
+    def __str__(self) -> str:
+        return f"{self.start.toString('HH:mm')} - {self.end.toString('HH:mm')} Uhr"
+
 
 @dataclass
 class GroupTimespan(Timespan):

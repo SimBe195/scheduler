@@ -28,7 +28,7 @@ from src.assignment import Assignment
 from src.employee import Employee
 from src.io.export_pdf import export_schedule_to_pdf
 from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
-from src.schedule_model import ScheduleModel
+from src.schedule_model import AssignmentFailedException, ScheduleModel
 from src.types import ID, Weekday
 from src.views.day_selection_panel import DaySelectionPanel
 
@@ -53,16 +53,17 @@ class MainWindow(QMainWindow):
         self._dirty = False
         self._setup_file_menu()
 
-        self._translate_ui()
-
         self._connect_signals()
 
-        self.refresh(dirty=False)
+        self._refresh(dirty=False)
 
     def _setup_ui(self):
+        self.setWindowTitle("Zeitplan Manager")
         self.resize(WIDTH, HEIGHT)
 
-        self._centralwidget = QWidget(self)
+        self._centralwidget = QWidget()
+        self.setCentralWidget(self._centralwidget)
+
         self._verticalLayout = QVBoxLayout(self._centralwidget)
 
         self._setup_top_panel()
@@ -79,10 +80,9 @@ class MainWindow(QMainWindow):
         self._day_selection_panel = DaySelectionPanel()
         self._schedule_layout.addWidget(self._day_selection_panel)
 
-        self._warning_panel = WarningPanel(self._centralwidget)
+        self._warning_panel = WarningPanel()
         self._schedule_layout.addWidget(self._warning_panel)
 
-        self.setCentralWidget(self._centralwidget)
         self._menubar = QMenuBar(self)
         self._menubar.setGeometry(QRect(0, 0, WIDTH, 27))
         self.setMenuBar(self._menubar)
@@ -100,7 +100,7 @@ class MainWindow(QMainWindow):
 
     @override
     def resizeEvent(self, event: QResizeEvent) -> None:
-        self.refresh(dirty=False)
+        self._refresh(dirty=False)
         event.accept()
 
     def _setup_file_menu(self) -> None:
@@ -118,7 +118,7 @@ class MainWindow(QMainWindow):
     def _setup_top_panel(self) -> None:
         self._top_layout = QHBoxLayout()
 
-        self._title_label = QLabel(self._centralwidget)
+        self._title_label = QLabel("Zeitplan Manager")
         font = QFont()
         font.setPointSize(22)
         self._title_label.setFont(font)
@@ -128,25 +128,18 @@ class MainWindow(QMainWindow):
         self._top_layout.addItem(self._top_spacer)
 
         self._top_button_layout = QHBoxLayout()
-        self._create_task_button = QPushButton(self._centralwidget)
+        self._create_task_button = QPushButton("Neue Aufgabe")
         self._top_button_layout.addWidget(self._create_task_button)
 
-        self._modify_task_button = QPushButton(self._centralwidget)
+        self._modify_task_button = QPushButton("Aufgabe bearbeiten")
         self._top_button_layout.addWidget(self._modify_task_button)
 
-        self._remove_task_button = QPushButton(self._centralwidget)
+        self._remove_task_button = QPushButton("Aufgabe löschen")
         self._top_button_layout.addWidget(self._remove_task_button)
 
         self._top_layout.addLayout(self._top_button_layout)
 
         self._verticalLayout.addLayout(self._top_layout)
-
-    def _translate_ui(self):
-        self.setWindowTitle("Zeitplan Manager")
-        self._title_label.setText("Zeitplan Manager")
-        self._create_task_button.setText("Neue Aufgabe")
-        self._modify_task_button.setText("Aufgabe bearbeiten")
-        self._remove_task_button.setText("Aufgabe löschen")
 
     def _connect_signals(self) -> None:
         self._day_selection_panel.current_day_changed.connect(self._refresh_view_for_day)
@@ -158,16 +151,16 @@ class MainWindow(QMainWindow):
         self._employee_panel.employee_modified.connect(self._on_employee_modified)
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
 
-        self._act_new.triggered.connect(self.on_file_new)
-        self._act_open.triggered.connect(self.on_file_open)
-        self._act_save.triggered.connect(self.on_file_save)
-        self._act_save_as.triggered.connect(self.on_file_save_as)
-        self._act_export_pdf.triggered.connect(self.on_export_pdf)
+        self._act_new.triggered.connect(self._on_file_new)
+        self._act_open.triggered.connect(self._on_file_open)
+        self._act_save.triggered.connect(self._on_file_save)
+        self._act_save_as.triggered.connect(self._on_file_save_as)
+        self._act_export_pdf.triggered.connect(self._on_export_pdf)
         self._act_quit.triggered.connect(self.close)
 
-        self._create_task_button.clicked.connect(self.on_new_task_clicked)
-        self._modify_task_button.clicked.connect(self.on_modify_task_clicked)
-        self._remove_task_button.clicked.connect(self.on_remove_task_clicked)
+        self._create_task_button.clicked.connect(self._on_task_created)
+        self._modify_task_button.clicked.connect(self._on_task_modified)
+        self._remove_task_button.clicked.connect(self._on_task_removed)
 
     def _set_dirty(self, dirty: bool) -> None:
         self._dirty = dirty
@@ -189,7 +182,7 @@ class MainWindow(QMainWindow):
         )
 
         if btn == QMessageBox.StandardButton.Yes:
-            return self.on_file_save()
+            return self._on_file_save()
         elif btn == QMessageBox.StandardButton.No:
             return True
         return False
@@ -207,7 +200,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_employee_panel(self) -> None:
         employees = []
-        for employee_id, employee in self._schedule_model.employee_manager.all():
+        for employee_id, employee in self._schedule_model.all_employees():
             employees.append((employee_id, employee, self._schedule_model.employee_assigned_minutes(employee_id)))
         self._employee_panel.set_employees(employees)
 
@@ -215,10 +208,9 @@ class MainWindow(QMainWindow):
         self._warning_panel.set_warnings(self._schedule_model.compute_warnings())
 
     def _refresh_view_for_day(self, weekday: Weekday) -> None:
-        self._day_selection_panel.set_employees(self._schedule_model.employee_manager.all())
-        schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
-        self._day_selection_panel.set_tasks(weekday, schedule.task_manager.all())
-        self._day_selection_panel.set_assignments(weekday, schedule.assignment_manager.all())
+        self._day_selection_panel.set_employees(self._schedule_model.all_employees())
+        self._day_selection_panel.set_tasks(weekday, self._schedule_model.all_tasks(weekday))
+        self._day_selection_panel.set_assignments(weekday, self._schedule_model.all_assignments(weekday))
 
         self.updateGeometry()
 
@@ -226,7 +218,7 @@ class MainWindow(QMainWindow):
         for weekday in Weekday:
             self._refresh_view_for_day(weekday)
 
-    def refresh(self, weekday: Weekday | None = None, dirty: bool = True) -> None:
+    def _refresh(self, weekday: Weekday | None = None, dirty: bool | None = None) -> None:
         self._refresh_employee_panel()
 
         if weekday is not None:
@@ -234,34 +226,37 @@ class MainWindow(QMainWindow):
         else:
             self._refresh_all_views()
         self._refresh_warning_panel()
-        self._set_dirty(dirty)
+        if dirty is not None:
+            self._set_dirty(dirty)
 
     def _on_employee_selection_changed(self, employee_id: ID) -> None:
         self._day_selection_panel.set_current_employee(employee_id)
 
     def _on_assignment_created(self, weekday: Weekday, assignment: Assignment) -> None:
-        daily_schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
-        if daily_schedule.assignment_is_possible(assignment):
-            daily_schedule.assignment_manager.add(assignment)
-        self.refresh(weekday=weekday, dirty=True)
+        try:
+            self._schedule_model.add_assignment(weekday, assignment)
+            self._refresh(weekday=weekday, dirty=True)
+        except AssignmentFailedException as e:
+            QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
+            self._refresh(weekday=weekday)
 
     def _on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
         self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
-        self.refresh(weekday=weekday, dirty=True)
+        self._refresh(weekday=weekday, dirty=True)
 
     def _on_employee_modified(self, employee_id: ID, employee: Employee) -> None:
         self._schedule_model.set_employee(employee_id, employee)
-        self.refresh(dirty=True)
+        self._refresh(dirty=True)
 
     def _on_employee_removed(self, employee_id: ID) -> None:
         self._schedule_model.remove_employee(employee_id)
-        self.refresh(dirty=True)
+        self._refresh(dirty=True)
 
     def _on_employee_created(self, employee: Employee) -> None:
         self._schedule_model.add_employee(employee)
-        self.refresh(dirty=True)
+        self._refresh(dirty=True)
 
-    def on_new_task_clicked(self) -> None:
+    def _on_task_created(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
 
         dialog = NewTaskDialog()
@@ -269,9 +264,9 @@ class MainWindow(QMainWindow):
             task = dialog.get_task()
 
             self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.add(task)
-            self.refresh(weekday=current_day, dirty=True)
+            self._refresh(weekday=current_day, dirty=True)
 
-    def on_modify_task_clicked(self) -> None:
+    def _on_task_modified(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
@@ -306,9 +301,9 @@ class MainWindow(QMainWindow):
 
             self._schedule_model.get_daily_schedule(weekday=current_day).task_manager.set(task_id, task)
 
-            self.refresh(weekday=current_day, dirty=True)
+            self._refresh(weekday=current_day, dirty=True)
 
-    def on_remove_task_clicked(self) -> None:
+    def _on_task_removed(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
@@ -333,17 +328,17 @@ class MainWindow(QMainWindow):
 
         daily_schedule.task_manager.remove(task_id)
 
-        self.refresh(weekday=current_day, dirty=True)
+        self._refresh(weekday=current_day, dirty=True)
 
-    def on_file_new(self) -> None:
+    def _on_file_new(self) -> None:
         if not self._maybe_save():
             return
 
         self._schedule_model.clear()
         self._current_path = None
-        self.refresh(dirty=False)
+        self._refresh(dirty=False)
 
-    def on_file_open(self) -> None:
+    def _on_file_open(self) -> None:
         if not self._maybe_save():
             return
 
@@ -360,15 +355,15 @@ class MainWindow(QMainWindow):
             return
         dict_to_schedule_model(data, self._schedule_model)
         self._current_path = Path(path)
-        self.refresh(dirty=False)
+        self._refresh(dirty=False)
 
-    def on_file_save(self) -> bool:
+    def _on_file_save(self) -> bool:
         if self._current_path is None:
-            return self.on_file_save_as()
+            return self._on_file_save_as()
 
         return self._save_to_path(self._current_path)
 
-    def on_file_save_as(self) -> bool:
+    def _on_file_save_as(self) -> bool:
         path, _ = QFileDialog.getSaveFileName(self, "Speichern unter", "", "Zeitpläne (*.json)")
 
         if not path:
@@ -380,7 +375,7 @@ class MainWindow(QMainWindow):
         self._current_path = Path(path)
         return self._save_to_path(self._current_path)
 
-    def on_export_pdf(self) -> None:
+    def _on_export_pdf(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "Exportieren als PDF", "", "PDF (*.pdf)")
         if not path:
             return
@@ -393,6 +388,6 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.critical(self, "Export", "PDF Export fehlgeschlagen.")
 
-    def on_day_changed(self, current: int) -> None:
+    def _on_day_changed(self, current: int) -> None:
         current_day = list(Weekday)[current]
         self._refresh_view_for_day(current_day)
