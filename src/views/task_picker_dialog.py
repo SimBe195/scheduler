@@ -19,6 +19,7 @@ class TaskPickerDialog(QDialog):
             item = QListWidgetItem(task.name)
             item.setData(Qt.ItemDataRole.UserRole, task_id)
             self._task_list.addItem(item)
+        self._task_list.itemDoubleClicked.connect(self.accept)
         layout.addWidget(self._task_list)
 
         button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)

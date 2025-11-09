@@ -235,6 +235,34 @@ class ScheduleWidget(QWidget):
 
         event.ignore()
 
+    @override
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        assignment_id = self._assignment_at_point(event.pos())
+        if assignment_id is None:
+            event.ignore()
+            return
+        assignment = self._assignments[assignment_id]
+        task = self._tasks[assignment.task_id]
+        assignment = self._assignments[assignment_id]
+        for slot in task.slots:
+            if not slot.overlaps(assignment.timespan):
+                continue
+            dialog = EditAssignmentDialog(
+                employee_name=self._employees[assignment.employee_id].name,
+                task_name=task.name,
+                slot=slot,
+                start=assignment.timespan.start,
+                end=assignment.timespan.end,
+            )
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                timespan = dialog.get_timespan()
+                self.assignment_deleted.emit(assignment_id)
+                self.assignment_created.emit(
+                    Assignment(employee_id=assignment.employee_id, task_id=assignment.task_id, timespan=timespan)
+                )
+            event.accept()
+            return
+
     def _update_geometry(self) -> None:
         if not self._tasks:
             self.row_label_width = 20
