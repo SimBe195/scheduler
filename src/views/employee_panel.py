@@ -24,7 +24,7 @@ from .confirm_dialog import confirm
 
 class EmployeePanel(QWidget):
     employee_created = Signal(Employee)
-    employee_modified = Signal(ID, Employee)
+    employee_edited = Signal(ID, Employee)
     employee_removed = Signal(ID)
     employee_selected = Signal(ID)
 
@@ -147,7 +147,7 @@ class EmployeePanel(QWidget):
 
         dialog = NewEmployeeDialog(employee=self._employees.get(employee_id))
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.employee_modified.emit(employee_id, dialog.get_employee())
+            self.employee_edited.emit(employee_id, dialog.get_employee())
 
     def _on_remove_clicked(self) -> None:
         current_item = self._employee_list.currentItem()

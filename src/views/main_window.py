@@ -149,7 +149,7 @@ class MainWindow(QMainWindow):
 
         self._employee_panel.employee_selected.connect(self._on_employee_selection_changed)
         self._employee_panel.employee_created.connect(self._on_employee_created)
-        self._employee_panel.employee_modified.connect(self._on_employee_modified)
+        self._employee_panel.employee_edited.connect(self._on_employee_edited)
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
 
         self._act_new.triggered.connect(self._on_file_new)
@@ -160,7 +160,7 @@ class MainWindow(QMainWindow):
         self._act_quit.triggered.connect(self.close)
 
         self._create_task_button.clicked.connect(self._on_task_created)
-        self._edit_task_button.clicked.connect(self._on_task_modified)
+        self._edit_task_button.clicked.connect(self._on_task_edited)
         self._remove_task_button.clicked.connect(self._on_task_removed)
 
     def _set_dirty(self, dirty: bool) -> None:
@@ -249,7 +249,7 @@ class MainWindow(QMainWindow):
         self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
         self._refresh(weekday=weekday, dirty=True)
 
-    def _on_employee_modified(self, employee_id: ID, employee: Employee) -> None:
+    def _on_employee_edited(self, employee_id: ID, employee: Employee) -> None:
         self._schedule_model.set_employee(employee_id, employee)
         self._refresh(dirty=True)
 
@@ -269,7 +269,7 @@ class MainWindow(QMainWindow):
             self._schedule_model.add_task(weekday=current_day, task=dialog.get_task())
             self._refresh(weekday=current_day, dirty=True)
 
-    def _on_task_modified(self) -> None:
+    def _on_task_edited(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
         daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
