@@ -93,6 +93,24 @@ class ScheduleModel:
         for schedule in self.daily_schedules.values():
             schedule.clear()
 
+    def add_employee(self, employee: Employee) -> None:
+        self.employee_manager.add(employee)
+
+    def set_employee(self, employee_id: ID, employee: Employee) -> None:
+        self.employee_manager.set(employee_id, employee)
+
+    def remove_employee(self, employee_id: ID) -> None:
+        self.employee_manager.remove(employee_id)
+
+        for weekday in Weekday:
+            daily_schedule = self.daily_schedules[weekday]
+            removed_assignments = []
+            for id, assignment in daily_schedule.assignment_manager.all():
+                if assignment.employee_id == employee_id:
+                    removed_assignments.append(id)
+            for id in removed_assignments:
+                daily_schedule.assignment_manager.remove(id)
+
     def compute_warnings(self) -> list[ScheduleWarning]:
         warnings = []
 

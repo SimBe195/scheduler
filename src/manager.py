@@ -16,7 +16,7 @@ class Manager(Generic[T]):
     def add(self, object: T) -> None:
         self._managed_objects[self._get_next_id()] = object
 
-    def delete(self, id: ID) -> None:
+    def remove(self, id: ID) -> None:
         self._managed_objects.pop(id)
 
     def get(self, id: ID) -> T:
