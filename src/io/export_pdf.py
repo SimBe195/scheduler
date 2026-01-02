@@ -347,7 +347,9 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
         return True
 
 
-def export_employee_overviews_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
+def export_employee_overviews_to_pdf(
+    schedule_model: ScheduleModel, path: Path, employee_ids: list[ID] | None = None
+) -> bool:
     try:
         printer = QPdfWriter(str(path))
         base_font = QFont()
@@ -382,6 +384,9 @@ def export_employee_overviews_to_pdf(schedule_model: ScheduleModel, path: Path) 
 
         employees = list(schedule_model.employee_manager.all())
         employees.sort(key=lambda entry: entry[1].name)
+        if employee_ids is not None:
+            employee_id_set = set(employee_ids)
+            employees = [entry for entry in employees if entry[0] in employee_id_set]
 
         for employee_idx, (employee_id, employee) in enumerate(employees):
             if employee_idx > 0:

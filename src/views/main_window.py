@@ -32,6 +32,7 @@ from src.schedule_model import AssignmentFailedException, ScheduleModel
 from src.types import ID, Weekday
 from src.views.confirm_dialog import confirm
 from src.views.day_selection_panel import DaySelectionPanel
+from src.views.employee_export_dialog import EmployeeExportDialog
 from src.views.employee_overview_dialog import EmployeeOverviewDialog
 
 from .employee_panel import EmployeePanel
@@ -371,6 +372,16 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Export", "PDF Export fehlgeschlagen.")
 
     def _on_export_employee_pdf(self) -> None:
+        employees = self._schedule_model.all_employees()
+        dialog = EmployeeExportDialog(employees=employees, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        selected_ids = dialog.selected_employee_ids()
+        if not selected_ids:
+            QMessageBox.information(self, "Export", "Keine Mitarbeiter ausgewählt.")
+            return
+
         path, _ = QFileDialog.getSaveFileName(self, "Mitarbeiter-Übersichten exportieren", "", "PDF (*.pdf)")
         if not path:
             return
@@ -378,7 +389,7 @@ class MainWindow(QMainWindow):
         if not path.endswith(".pdf"):
             path += ".pdf"
 
-        if export_employee_overviews_to_pdf(self._schedule_model, Path(path)):
+        if export_employee_overviews_to_pdf(self._schedule_model, Path(path), selected_ids):
             QMessageBox.information(self, "Export", "Mitarbeiter-Übersichten wurden exportiert.")
         else:
             QMessageBox.critical(self, "Export", "Export fehlgeschlagen.")
