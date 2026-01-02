@@ -16,7 +16,7 @@ from src.assignment import Assignment
 from src.colors import legible_text_color
 from src.schedule_model import ScheduleModel
 from src.task import Task
-from src.timespan import Timespan
+from src.timespan import Timespan, format_minutes
 from src.types import ID, Weekday
 
 
@@ -77,11 +77,13 @@ def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
                     found_match = True
                     break
         if not found_match:
-            merged_assignments.append(Assignment(
-                employee_id=assignment.employee_id,
-                task_id=assignment.task_id,
-                timespan=Timespan(start=assignment.timespan.start, end=assignment.timespan.end),
-            ))
+            merged_assignments.append(
+                Assignment(
+                    employee_id=assignment.employee_id,
+                    task_id=assignment.task_id,
+                    timespan=Timespan(start=assignment.timespan.start, end=assignment.timespan.end),
+                )
+            )
 
     # Recurse until no more change
     if len(merged_assignments) < len(assignments):
@@ -108,6 +110,31 @@ def _paginate_tasks(
     if curr:
         pages.append(curr)
     return pages
+
+
+def _employee_day_lines(
+    schedule_model: ScheduleModel, weekday: Weekday, employee_id: ID
+) -> tuple[list[tuple[str, str]], int]:
+    daily_schedule = schedule_model.get_daily_schedule(weekday=weekday)
+    employee_assignments = [assignment for _, assignment in daily_schedule.assignments_for_employee(employee_id)]
+
+    if not employee_assignments:
+        return [("Keine Zuweisungen", "")], 0
+
+    employee_assignments = _merged_assignments(employee_assignments)
+    employee_assignments.sort(key=lambda assignment: assignment.timespan)
+    day_total_minutes = sum(assignment.timespan.total_minutes() for assignment in employee_assignments)
+
+    lines: list[tuple[str, str]] = []
+    prev_end = employee_assignments[0].timespan.start
+    for assignment in employee_assignments:
+        if assignment.timespan.start > prev_end:
+            lines.append(("Pause", str(Timespan(prev_end, assignment.timespan.start))))
+        task = daily_schedule.task_manager.get(assignment.task_id)
+        lines.append((task.name, str(assignment.timespan)))
+        prev_end = assignment.timespan.end
+
+    return lines, day_total_minutes
 
 
 def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
@@ -318,3 +345,162 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
     except Exception as e:
         print(e)
         return True
+
+
+def export_employee_overviews_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
+    try:
+        printer = QPdfWriter(str(path))
+        base_font = QFont()
+        base_font.setPointSize(9)
+        font_metrics = QFontMetrics(base_font)
+
+        printer.setResolution(int(font_metrics.fontDpi()))
+        printer.setPageSize(QPageSize.PageSizeId.A4)
+        printer.setPageOrientation(QPageLayout.Orientation.Landscape)
+        printer.setPageMargins(QMargins(10, 10, 10, 12))
+
+        painter = QPainter(printer)
+
+        title_font = QFont(base_font)
+        title_font.setBold(True)
+        title_font.setPointSize(base_font.pointSize() + 10)
+        title_metrics = QFontMetrics(title_font)
+        title_height = title_metrics.height() + 6
+
+        header_font = QFont(base_font)
+        header_font.setBold(True)
+        header_metrics = QFontMetrics(header_font)
+        header_height = header_metrics.height() * 2 + 6
+
+        footer_font = QFont(base_font)
+        footer_font.setBold(True)
+        footer_font.setPointSize(base_font.pointSize() + 1)
+        footer_metrics = QFontMetrics(footer_font)
+        footer_height = footer_metrics.height() + 8
+        page_padding = 16
+        title_spacing = 24
+
+        employees = list(schedule_model.employee_manager.all())
+        employees.sort(key=lambda entry: entry[1].name)
+
+        for employee_idx, (employee_id, employee) in enumerate(employees):
+            if employee_idx > 0:
+                printer.newPage()
+
+            page_rect = printer.pageLayout().paintRectPixels(printer.resolution())
+            content_left = page_rect.left() + page_padding
+            content_right = page_rect.right() - page_padding
+            content_width = max(1, content_right - content_left)
+
+            title_rect = QRect(
+                page_rect.left(),
+                page_rect.top() + page_padding,
+                page_rect.width(),
+                title_height,
+            )
+
+            painter.setFont(title_font)
+            stripe_width = 18
+            stripe_rect = QRect(content_left, title_rect.top(), stripe_width, title_height)
+            painter.fillRect(stripe_rect, employee.color)
+            painter.setPen(Qt.GlobalColor.black)
+            title_text_rect = QRect(
+                stripe_rect.right() + 8,
+                title_rect.top(),
+                title_rect.width() - (stripe_width + 8),
+                title_rect.height(),
+            )
+            painter.drawText(
+                title_text_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"Wochenplan {employee.name}",
+            )
+
+            content_top = title_rect.bottom() + title_spacing
+            content_bottom = page_rect.bottom() - page_padding - footer_height
+            content_height = max(0, content_bottom - content_top)
+
+            week_total_minutes = 0
+
+            top_cols = 3
+            row_gap = 12
+            row_height = max(1, (content_height - row_gap) // 2)
+            col_spacing = 30
+            col_width = max(
+                1, int(content_width / max(top_cols, 5 - top_cols)) - col_spacing * (max(top_cols, 5 - top_cols) - 1)
+            )
+
+            for index, weekday in enumerate(Weekday):
+                is_top_row = index < top_cols
+                row_index = index if is_top_row else index - top_cols
+                col_left = content_left + row_index * col_width + row_index * col_spacing
+                row_top = content_top if is_top_row else content_top + row_height + row_gap
+                column_rect = QRect(col_left, row_top, col_width, row_height)
+                header_rect = QRect(col_left, row_top, col_width, header_height)
+
+                lines, day_total_minutes = _employee_day_lines(schedule_model, weekday, employee_id)
+                week_total_minutes += day_total_minutes
+
+                painter.setFont(header_font)
+                painter.drawText(
+                    header_rect,
+                    Qt.AlignmentFlag.AlignCenter,
+                    f"{weekday.value}\n{format_minutes(day_total_minutes)} Stunden",
+                )
+
+                painter.setFont(base_font)
+                line_height = font_metrics.height() + 4
+                y = header_rect.bottom() + 6
+                if lines == [("Keine Zuweisungen", "")]:
+                    text = font_metrics.elidedText(lines[0][0], Qt.TextElideMode.ElideRight, column_rect.width() - 8)
+                    painter.drawText(
+                        QRect(column_rect.left() + 4, y, column_rect.width() - 8, line_height),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        text,
+                    )
+                    continue
+
+                time_sample = "00:00 - 00:00 Uhr"
+                time_width = font_metrics.horizontalAdvance(time_sample)
+                prefix_width = font_metrics.horizontalAdvance("10. ")
+                name_padding = 6
+
+                for line_index, (label, time_range) in enumerate(lines, start=1):
+                    if y + line_height > column_rect.bottom():
+                        break
+                    prefix = f"{line_index}. "
+                    available = column_rect.width() - 8 - time_width - prefix_width - name_padding
+                    available = max(0, available)
+                    name = font_metrics.elidedText(label, Qt.TextElideMode.ElideRight, available)
+                    left_text = f"{prefix}{name}"
+                    painter.drawText(
+                        QRect(column_rect.left() + 4, y, column_rect.width() - 8, line_height),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        left_text,
+                    )
+                    if time_range:
+                        painter.drawText(
+                            QRect(column_rect.left() + 4, y, column_rect.width() - 8, line_height),
+                            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                            time_range,
+                        )
+                    y += line_height
+
+            painter.setFont(footer_font)
+            footer_rect = QRect(
+                page_rect.left() + page_padding,
+                content_bottom + 4,
+                page_rect.width() - 2 * page_padding,
+                footer_height,
+            )
+            painter.drawText(
+                footer_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"Gesamt: {format_minutes(week_total_minutes)} Stunden",
+            )
+
+        painter.end()
+        return True
+    except Exception as e:
+        print(e)
+        return False

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.schedule_model import ScheduleModel
-from src.timespan import Timespan
+from src.timespan import Timespan, format_minutes
 from src.types import ID, Weekday
 
 
@@ -39,11 +39,11 @@ class EmployeeOverviewDialog(QDialog):
         name_label.setFont(font)
         header.addWidget(name_label)
 
-        target_label = QLabel(f"Soll-Zeit: {employee.total_minutes//60:02d}:{employee.total_minutes%60:02d} Stunden")
+        target_label = QLabel(f"Soll-Zeit: {format_minutes(employee.total_minutes)} Stunden")
         header.addWidget(target_label)
 
         assigned_total = self._model.employee_assigned_minutes(employee_id)
-        assigned_label = QLabel(f"Zugeteilt: {assigned_total//60:02d}:{assigned_total%60:02d} Stunden")
+        assigned_label = QLabel(f"Zugeteilt: {format_minutes(int(assigned_total))} Stunden")
         header.addWidget(assigned_label)
 
         layout.addSpacing(20)
@@ -64,7 +64,7 @@ class EmployeeOverviewDialog(QDialog):
             ]
             day_total_minutes = sum(assignment.timespan.total_minutes() for assignment in employee_assignments)
 
-            group_layout.addWidget(QLabel(f"Gesamt: {day_total_minutes//60:02d}:{day_total_minutes%60:02d} Stunden"))
+            group_layout.addWidget(QLabel(f"Gesamt: {format_minutes(day_total_minutes)} Stunden"))
 
             assignment_list = QListWidget()
             assignment_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
@@ -75,14 +75,13 @@ class EmployeeOverviewDialog(QDialog):
                 assignment_list.addItem(QListWidgetItem("Keine Zuweisungen"))
                 continue
 
-            employee_assignments.sort(
-                key=lambda assignment: assignment.timespan.start.hour() * 60 + assignment.timespan.start.minute()
-            )
+            employee_assignments.sort(key=lambda assignment: assignment.timespan)
             prev_end = employee_assignments[0].timespan.start
             for assignment in employee_assignments:
                 if assignment.timespan.start > prev_end:
-                    break_timespan = Timespan(prev_end, assignment.timespan.start)
-                    assignment_list.addItem(QListWidgetItem(f"Pause von {break_timespan}"))
+                    assignment_list.addItem(
+                        QListWidgetItem(f"Pause von {Timespan(prev_end, assignment.timespan.start)}")
+                    )
                 prev_end = assignment.timespan.end
                 task = daily_schedule.task_manager.get(assignment.task_id)
                 assignment_list.addItem(QListWidgetItem(f"{task.name} von {assignment.timespan}"))

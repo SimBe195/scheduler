@@ -53,3 +53,7 @@ class Timespan:
 class GroupTimespan(Timespan):
     min_people: int
     max_people: int
+
+
+def format_minutes(total_minutes: int) -> str:
+    return f"{total_minutes//60:02d}:{total_minutes%60:02d}"

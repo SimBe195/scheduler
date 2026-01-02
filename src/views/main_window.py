@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from src.assignment import Assignment
 from src.employee import Employee
-from src.io.export_pdf import export_schedule_to_pdf
+from src.io.export_pdf import export_employee_overviews_to_pdf, export_schedule_to_pdf
 from src.io.serialize import dict_to_schedule_model, schedule_model_to_dict
 from src.schedule_model import AssignmentFailedException, ScheduleModel
 from src.types import ID, Weekday
@@ -113,7 +113,8 @@ class MainWindow(QMainWindow):
         self._act_save = file_menu.addAction("Speichern")
         self._act_save_as = file_menu.addAction("Speichern unter...")
         file_menu.addSeparator()
-        self._act_export_pdf = file_menu.addAction("Als PDF exportieren")
+        self._act_export_pdf = file_menu.addAction("Gesamtübersicht exportieren")
+        self._act_export_employee_pdf = file_menu.addAction("Mitarbeiter-Übersichten exportieren")
         file_menu.addSeparator()
         self._act_quit = file_menu.addAction("Beenden")
 
@@ -160,6 +161,7 @@ class MainWindow(QMainWindow):
         self._act_save.triggered.connect(self._on_file_save)
         self._act_save_as.triggered.connect(self._on_file_save_as)
         self._act_export_pdf.triggered.connect(self._on_export_pdf)
+        self._act_export_employee_pdf.triggered.connect(self._on_export_employee_pdf)
         self._act_quit.triggered.connect(self.close)
 
         self._create_task_button.clicked.connect(self._on_task_created)
@@ -367,3 +369,16 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Export", "PDF wurde eportiert.")
         else:
             QMessageBox.critical(self, "Export", "PDF Export fehlgeschlagen.")
+
+    def _on_export_employee_pdf(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Mitarbeiter-Übersichten exportieren", "", "PDF (*.pdf)")
+        if not path:
+            return
+
+        if not path.endswith(".pdf"):
+            path += ".pdf"
+
+        if export_employee_overviews_to_pdf(self._schedule_model, Path(path)):
+            QMessageBox.information(self, "Export", "Mitarbeiter-Übersichten wurden exportiert.")
+        else:
+            QMessageBox.critical(self, "Export", "Export fehlgeschlagen.")
