@@ -11,7 +11,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPalette,
 )
-from PySide6.QtWidgets import QDialog, QMenu, QSizePolicy, QWidget
+from PySide6.QtWidgets import QDialog, QMenu, QScrollArea, QSizePolicy, QWidget
 from src.employee import Employee
 from src.colors import legible_text_color
 from src.task import Task
@@ -28,6 +28,7 @@ TIME_INTERVAL_MINUTES = 30
 class ScheduleWidget(QWidget):
     assignment_created = Signal(Assignment)
     assignment_deleted = Signal(ID)
+    tasks_reordered = Signal(list)
 
     def __init__(
         self,
@@ -45,6 +46,7 @@ class ScheduleWidget(QWidget):
         self.row_height = self._font.pointSize() + 12
 
         self._tasks: dict[ID, Task] = {}
+        self._task_order: list[ID] = []
         self._assignments: dict[ID, Assignment] = {}
         self._employees: dict[ID, Employee] = {}
 
@@ -63,6 +65,15 @@ class ScheduleWidget(QWidget):
         self._drag_row: int = 0
         self._drag_task_id: ID = 0
         self._ghost_rect: QRectF | None = None
+
+        self._is_reordering = False
+        self._reorder_task_id: ID = 0
+        self._reorder_insert_index: int | None = None
+        self._reorder_indicator_y: float | None = None
+
+        self._scroll_area: QScrollArea | None = None
+        self._auto_scroll_margin = 20
+        self._auto_scroll_step = 10
 
         self.update()
 
@@ -89,8 +100,31 @@ class ScheduleWidget(QWidget):
             painter.fillRect(self._ghost_rect, color)
             painter.restore()
 
+        if self._is_reordering and self._reorder_indicator_y is not None:
+            painter.save()
+            pen = painter.pen()
+            pen.setWidth(3)
+            pen.setColor(self.color_palette.highlight().color())
+            painter.setPen(pen)
+            y = int(self._reorder_indicator_y)
+            painter.drawLine(0, y, self.row_label_width + self.grid_width, y)
+            painter.restore()
+
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and event.pos().x() < self.row_label_width:
+            if not self._row_task_ids:
+                return
+            row = int(event.pos().y() / self.row_height)
+            if row < len(self._row_task_ids):
+                self._is_reordering = True
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self._reorder_task_id = self._row_task_ids[row]
+                self._reorder_insert_index = None
+                self._reorder_indicator_y = None
+                event.accept()
+                return
+
         if self._current_employee_id == -1:
             return
         if event.button() == Qt.MouseButton.LeftButton and event.pos().x() >= self.row_label_width:
@@ -99,12 +133,45 @@ class ScheduleWidget(QWidget):
             if row < len(self._row_task_ids):
                 self._is_dragging = True
                 self._drag_start_pos = event.pos()
-                self._drag_task_row = row
+                self._drag_row = row
                 self._drag_task_id = self._row_task_ids[row]
                 event.accept()
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if not self._is_reordering and not self._is_dragging:
+            if event.pos().x() < self.row_label_width and self._row_task_ids:
+                self.setCursor(Qt.CursorShape.OpenHandCursor)
+            else:
+                self.unsetCursor()
+
+        if self._is_reordering:
+            self._auto_scroll_for_reorder(event.pos())
+            if not self._row_task_ids or not self._task_order:
+                return
+            row = int(event.pos().y() / self.row_height)
+            row = max(0, min(row, len(self._row_task_ids) - 1))
+            target_task_id = self._row_task_ids[row]
+            target_index = self._task_order.index(target_task_id)
+            start_row = self._task_id_to_start_row[target_task_id]
+            total_rows = self._task_id_to_total_rows[target_task_id]
+            mid_row = start_row + (total_rows / 2)
+            insert_index = target_index if row < mid_row else target_index + 1
+
+            if insert_index <= 0:
+                indicator_y = 0
+            elif insert_index >= len(self._task_order):
+                indicator_y = self._content_height()
+            else:
+                indicator_task_id = self._task_order[insert_index]
+                indicator_y = self._task_id_to_start_row[indicator_task_id] * self.row_height
+
+            self._reorder_insert_index = insert_index
+            self._reorder_indicator_y = indicator_y
+            self.update()
+            event.accept()
+            return
+
         if self._current_employee_id == -1:
             return
         if not self._is_dragging:
@@ -126,7 +193,7 @@ class ScheduleWidget(QWidget):
             timespan=Timespan(snapped_start, snapped_end), task=self._tasks[self._drag_task_id]
         )
         if cropped_timespan:
-            self._ghost_rect = self._get_rect_for_timespan(start_row=self._drag_task_row, timespan=cropped_timespan)
+            self._ghost_rect = self._get_rect_for_timespan(start_row=self._drag_row, timespan=cropped_timespan)
         else:
             self._ghost_rect = None
 
@@ -135,6 +202,28 @@ class ScheduleWidget(QWidget):
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._is_reordering:
+            if self._task_order and self._reorder_insert_index is not None:
+                current_index = self._task_order.index(self._reorder_task_id)
+                insert_index = self._reorder_insert_index
+                if insert_index > current_index:
+                    insert_index -= 1
+                if insert_index != current_index:
+                    task_id = self._task_order.pop(current_index)
+                    self._task_order.insert(insert_index, task_id)
+                    self._update_geometry()
+                    self.update()
+                    self.tasks_reordered.emit(self._task_order.copy())
+
+            self._is_reordering = False
+            self._reorder_task_id = 0
+            self._reorder_insert_index = None
+            self._reorder_indicator_y = None
+            self.unsetCursor()
+            self.update()
+            event.accept()
+            return
+
         if self._current_employee_id == -1:
             return
         if not self._is_dragging:
@@ -163,6 +252,12 @@ class ScheduleWidget(QWidget):
 
         self._is_dragging = False
         self._ghost_rect = None
+
+    @override
+    def leaveEvent(self, event) -> None:
+        if not self._is_reordering:
+            self.unsetCursor()
+        super().leaveEvent(event)
 
     @override
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
@@ -278,7 +373,8 @@ class ScheduleWidget(QWidget):
         self._row_task_ids.clear()
 
         current_row = 0
-        for task_id, task in self._tasks.items():
+        for task_id in self._task_order:
+            task = self._tasks[task_id]
             task_assignment_timespans = [
                 assignment.timespan for assignment in self._assignments.values() if assignment.task_id == task_id
             ]
@@ -378,9 +474,13 @@ class ScheduleWidget(QWidget):
 
     def set_tasks(self, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
         self._tasks = dict(tasks)
+        self._task_order = [task_id for task_id, _ in tasks]
         if update:
             self._update_geometry()
             self.update()
+
+    def set_scroll_area(self, scroll_area: QScrollArea | None) -> None:
+        self._scroll_area = scroll_area
 
     def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
         self._employees = dict(employees)
@@ -410,7 +510,8 @@ class ScheduleWidget(QWidget):
         font = QFont()
         font.setBold(True)
         painter.setFont(font)
-        for task_id, task in self._tasks.items():
+        for task_id in self._task_order:
+            task = self._tasks[task_id]
             rect = QRect(
                 0,
                 self._task_id_to_start_row[task_id] * self.row_height,
@@ -480,3 +581,16 @@ class ScheduleWidget(QWidget):
             int(duration_minutes / day_minutes * self.grid_width) - 1,
             num_rows * self.row_height - 1,
         )
+
+    def _auto_scroll_for_reorder(self, pos: QPoint) -> None:
+        if self._scroll_area is None:
+            return
+        viewport = self._scroll_area.viewport()
+        viewport_pos = self.mapTo(viewport, pos)
+        y = viewport_pos.y()
+        height = viewport.height()
+        bar = self._scroll_area.verticalScrollBar()
+        if y < self._auto_scroll_margin:
+            bar.setValue(bar.value() - self._auto_scroll_step)
+        elif y > height - self._auto_scroll_margin:
+            bar.setValue(bar.value() + self._auto_scroll_step)

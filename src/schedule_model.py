@@ -179,6 +179,9 @@ class ScheduleModel:
     def remove_task(self, weekday: Weekday, task_id: ID) -> None:
         self.get_daily_schedule(weekday=weekday).remove_task(task_id)
 
+    def set_task_order(self, weekday: Weekday, order: list[ID]) -> None:
+        self.get_daily_schedule(weekday=weekday).task_manager.set_order(order)
+
     def add_assignment(self, weekday: Weekday, assignment: Assignment) -> None:
         return self.get_daily_schedule(weekday=weekday).add_assignment(assignment)
 

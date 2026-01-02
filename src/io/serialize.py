@@ -110,7 +110,6 @@ def dict_to_daily_schedule(data: dict[str, Any], daily_schedule: DailySchedule) 
             daily_schedule.assignment_manager.set(int(assignment_id), assignment)
 
 
-
 def schedule_model_to_dict(schedule_model: ScheduleModel) -> dict[str, Any]:
     return {
         "employees": [[id, employee_to_dict(employee)] for id, employee in schedule_model.employee_manager.all()],

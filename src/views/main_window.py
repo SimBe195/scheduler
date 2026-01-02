@@ -147,6 +147,7 @@ class MainWindow(QMainWindow):
         self._day_selection_panel.current_day_changed.connect(self._refresh_view_for_day)
         self._day_selection_panel.assignment_created.connect(self._on_assignment_created)
         self._day_selection_panel.assignment_deleted.connect(self._on_assignment_deleted)
+        self._day_selection_panel.tasks_reordered.connect(self._on_tasks_reordered)
 
         self._employee_panel.employee_selected.connect(self._on_employee_selection_changed)
         self._employee_panel.employee_created.connect(self._on_employee_created)
@@ -249,6 +250,10 @@ class MainWindow(QMainWindow):
 
     def _on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
         self._schedule_model.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
+        self._refresh(weekday=weekday, dirty=True)
+
+    def _on_tasks_reordered(self, weekday: Weekday, task_order: list[ID]) -> None:
+        self._schedule_model.set_task_order(weekday, task_order)
         self._refresh(weekday=weekday, dirty=True)
 
     def _on_employee_edited(self, employee_id: ID, employee: Employee) -> None:
