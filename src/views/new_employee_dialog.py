@@ -19,7 +19,7 @@ from src.employee import Employee
 class NewEmployeeDialog(QDialog):
     def __init__(self, employee: Employee | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Neuer Mitarbeiter")
+        self.setWindowTitle("Mitarbeiter bearbeiten" if employee else "Neuer Mitarbeiter")
 
         main_layout = QVBoxLayout(self)
 
