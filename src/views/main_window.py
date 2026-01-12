@@ -35,6 +35,7 @@ from src.views.confirm_dialog import confirm
 from src.views.day_selection_panel import DaySelectionPanel
 from src.views.employee_export_dialog import EmployeeExportDialog
 from src.views.employee_overview_dialog import EmployeeOverviewDialog
+from src.views.assignment_cleanup_dialog import AssignmentCleanupDialog
 
 from .employee_panel import EmployeePanel
 from .task_entry_dialog import TaskEntryDialog
@@ -110,20 +111,20 @@ class MainWindow(QMainWindow):
     def _setup_file_menu(self) -> None:
         file_menu = self._menubar.addMenu("&Datei")
         self._act_new = file_menu.addAction("Neu")
-        self._act_new.setShortcut(QKeySequence.New)
+        self._act_new.setShortcut(QKeySequence.New)  # type: ignore
         self._act_open = file_menu.addAction("Öffnen")
-        self._act_open.setShortcut(QKeySequence.Open)
+        self._act_open.setShortcut(QKeySequence.Open)  # type: ignore
         file_menu.addSeparator()
         self._act_save = file_menu.addAction("Speichern")
-        self._act_save.setShortcut(QKeySequence.Save)
+        self._act_save.setShortcut(QKeySequence.Save)  # type: ignore
         self._act_save_as = file_menu.addAction("Speichern unter...")
-        self._act_save_as.setShortcut(QKeySequence.SaveAs)
+        self._act_save_as.setShortcut(QKeySequence.SaveAs)  # type: ignore
         file_menu.addSeparator()
         self._act_export_pdf = file_menu.addAction("Gesamtübersicht exportieren")
         self._act_export_employee_pdf = file_menu.addAction("Mitarbeiter-Übersichten exportieren")
         file_menu.addSeparator()
         self._act_quit = file_menu.addAction("Beenden")
-        self._act_quit.setShortcut(QKeySequence.Quit)
+        self._act_quit.setShortcut(QKeySequence.Quit)  # type: ignore
 
     def _setup_top_panel(self) -> None:
         self._top_layout = QHBoxLayout()
@@ -146,6 +147,9 @@ class MainWindow(QMainWindow):
 
         self._remove_task_button = QPushButton("Aufgabe löschen")
         self._top_button_layout.addWidget(self._remove_task_button)
+
+        self._cleanup_assignments_button = QPushButton("Zuteilungen löschen")
+        self._top_button_layout.addWidget(self._cleanup_assignments_button)
 
         self._top_layout.addLayout(self._top_button_layout)
 
@@ -174,6 +178,7 @@ class MainWindow(QMainWindow):
         self._create_task_button.clicked.connect(self._on_task_created)
         self._edit_task_button.clicked.connect(self._on_task_edited)
         self._remove_task_button.clicked.connect(self._on_task_removed)
+        self._cleanup_assignments_button.clicked.connect(self._on_assignments_cleanup)
 
     def _set_dirty(self, dirty: bool) -> None:
         self._dirty = dirty
@@ -318,6 +323,28 @@ class MainWindow(QMainWindow):
         if confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'):
             daily_schedule.remove_task(task_id)
             self._refresh(weekday=current_day, dirty=True)
+
+    def _on_assignments_cleanup(self) -> None:
+        dialog = AssignmentCleanupDialog(employees=self._schedule_model.all_employees(), parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        employee_ids = dialog.selected_employee_ids()
+        weekdays = dialog.selected_weekdays()
+        if not employee_ids or not weekdays:
+            return
+
+        if not confirm("Zuteilungen der ausgewählten Mitarbeiter an den ausgewählten Tagen wirklich löschen?", self):
+            return
+
+        removed = self._schedule_model.remove_assignments_for_employees(employee_ids, weekdays)
+        if removed:
+            self._refresh(dirty=True)
+        QMessageBox.information(
+            self,
+            "Zuteilungen gelöscht",
+            f"{removed} Zuteilungen wurden gelöscht.",
+        )
 
     def _on_file_new(self) -> None:
         if not self._maybe_save():

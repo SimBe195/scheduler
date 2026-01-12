@@ -194,6 +194,25 @@ class ScheduleModel:
     def all_assignments(self, weekday: Weekday) -> list[tuple[ID, Assignment]]:
         return self.get_daily_schedule(weekday=weekday).assignment_manager.all()
 
+    def remove_assignments_for_employees(self, employee_ids: list[ID], weekdays: list[Weekday]) -> int:
+        if not employee_ids or not weekdays:
+            return 0
+
+        employee_set = set(employee_ids)
+        removed = 0
+        for weekday in weekdays:
+            daily_schedule = self.get_daily_schedule(weekday=weekday)
+            removed_ids = [
+                assignment_id
+                for assignment_id, assignment in daily_schedule.assignment_manager.all()
+                if assignment.employee_id in employee_set
+            ]
+            for assignment_id in removed_ids:
+                daily_schedule.assignment_manager.remove(assignment_id)
+                removed += 1
+
+        return removed
+
     def compute_warnings(self) -> list[ScheduleWarning]:
         warnings = []
 
