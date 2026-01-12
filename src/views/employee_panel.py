@@ -28,6 +28,7 @@ class EmployeePanel(QWidget):
     employee_removed = Signal(ID)
     employee_selected = Signal(ID)
     show_employee_overview = Signal(ID)
+    employees_reordered = Signal(list)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -79,18 +80,25 @@ class EmployeePanel(QWidget):
         self._employee_list.setSizePolicy(sizePolicy)
         self._employee_list.setMinimumWidth(250)
         self._employee_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._employee_list.setDragEnabled(True)
+        self._employee_list.setAcceptDrops(True)
+        self._employee_list.setDropIndicatorShown(True)
+        self._employee_list.setDragDropMode(QListWidget.DragDropMode.InternalMove)
         self._employee_list.currentItemChanged.connect(self._on_selection_changed)
         self._employee_list.itemDoubleClicked.connect(self._on_item_double_clicked)
         self._employee_list.customContextMenuRequested.connect(self._on_list_context_menu)
+        self._employee_list.model().rowsMoved.connect(self._on_rows_moved)
 
         self._layout.addWidget(self._employee_list)
 
         self._employees: dict[ID, Employee] = {}
+        self._suppress_reorder_signal = False
 
     def set_employees(self, employees: list[tuple[ID, Employee, int]]) -> None:
         current_id_item = self._employee_list.currentItem()
         current_id = current_id_item.data(Qt.ItemDataRole.UserRole) if current_id_item else None
 
+        self._suppress_reorder_signal = True
         self._employee_list.clear()
         self._employees.clear()
 
@@ -115,6 +123,13 @@ class EmployeePanel(QWidget):
 
             if employee_id == current_id:
                 self._employee_list.setCurrentItem(item)
+        self._suppress_reorder_signal = False
+
+    def _on_rows_moved(self, *_) -> None:
+        if self._suppress_reorder_signal:
+            return
+        order = [self._employee_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self._employee_list.count())]
+        self.employees_reordered.emit(order)
 
     def _on_selection_changed(self, current: QListWidgetItem | None, _: QListWidgetItem) -> None:
         self._edit_button.setEnabled(current is not None)

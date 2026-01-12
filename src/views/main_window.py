@@ -165,6 +165,7 @@ class MainWindow(QMainWindow):
         self._employee_panel.employee_created.connect(self._on_employee_created)
         self._employee_panel.employee_edited.connect(self._on_employee_edited)
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
+        self._employee_panel.employees_reordered.connect(self._on_employees_reordered)
         self._employee_panel.show_employee_overview.connect(self._on_employee_overview)
 
         self._act_new.triggered.connect(self._on_file_new)
@@ -276,6 +277,10 @@ class MainWindow(QMainWindow):
 
     def _on_employee_removed(self, employee_id: ID) -> None:
         self._schedule_model.remove_employee(employee_id)
+        self._refresh(dirty=True)
+
+    def _on_employees_reordered(self, order: list[ID]) -> None:
+        self._schedule_model.set_employee_order(order)
         self._refresh(dirty=True)
 
     def _on_employee_created(self, employee: Employee) -> None:

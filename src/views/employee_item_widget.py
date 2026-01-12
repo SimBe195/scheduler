@@ -15,8 +15,10 @@ class EmployeeItemWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("employeeItem")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         self._name_label = QLabel()
+        self._name_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._name_label.setText(f"<font color='{text_color.name()}'>{name}</font>")
         font = self._name_label.font()
         font.setBold(True)
@@ -26,6 +28,7 @@ class EmployeeItemWidget(QWidget):
         self._name_label.setMinimumWidth(max(50, width))
 
         self._hours_label = QLabel()
+        self._hours_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._hours_label.setText(
             f"<font color='{text_color.name()}'>{assigned_minutes//60:02d}:{assigned_minutes%60:02d} / {total_minutes//60:02d}:{total_minutes%60:02d} Stunden</font>"
         )

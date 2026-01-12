@@ -185,6 +185,9 @@ class ScheduleModel:
     def add_assignment(self, weekday: Weekday, assignment: Assignment) -> None:
         return self.get_daily_schedule(weekday=weekday).add_assignment(assignment)
 
+    def set_employee_order(self, order: list[ID]) -> None:
+        self.employee_manager.set_order(order)
+
     def all_employees(self) -> list[tuple[ID, Employee]]:
         return self.employee_manager.all()
 
