@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QVBoxLayout,
     QWidget,
@@ -23,6 +24,7 @@ class EditAssignmentDialog(QDialog):
         slot: Timespan,
         start: QTime,
         end: QTime,
+        note: str = "",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -47,6 +49,11 @@ class EditAssignmentDialog(QDialog):
         self._end_edit.setMaximumTime(slot.end)
         form_layout.addRow(QLabel("Ende:"), self._end_edit)
 
+        self._note_edit = QLineEdit()
+        self._note_edit.setText(note)
+        self._note_edit.setPlaceholderText("Notiz hinzufügen")
+        form_layout.addRow(QLabel("Notiz:"), self._note_edit)
+
         form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         main_layout.addLayout(form_layout)
@@ -67,3 +74,6 @@ class EditAssignmentDialog(QDialog):
 
     def get_timespan(self) -> Timespan:
         return Timespan(self._start_edit.time(), self._end_edit.time())
+
+    def get_note(self) -> str:
+        return self._note_edit.text().strip()

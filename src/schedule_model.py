@@ -95,7 +95,12 @@ class DailySchedule:
                 intersection = assignment.timespan.intersection(slot)
                 if intersection is not None:
                     new_assignments.append(
-                        Assignment(employee_id=assignment.employee_id, task_id=task_id, timespan=intersection)
+                        Assignment(
+                            employee_id=assignment.employee_id,
+                            task_id=task_id,
+                            timespan=intersection,
+                            note=assignment.note,
+                        )
                     )
 
         for assignment_id in removed_assignments:

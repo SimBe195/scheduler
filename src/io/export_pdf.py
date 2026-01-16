@@ -2,6 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QMargins, QRect, QTime, QRectF
 from PySide6.QtGui import (
+    QColor,
     QFont,
     QFontMetrics,
     QPageLayout,
@@ -62,12 +63,45 @@ def _rect_for_timespan(
     return QRectF(x, y, w, h)
 
 
+def _draw_note_label(painter: QPainter, rect: QRectF, note: str, base_font: QFont) -> None:
+    painter.save()
+    note_font = QFont(base_font)
+    note_font.setBold(True)
+    note_font.setPointSize(max(6, base_font.pointSize() - 1))
+    painter.setFont(note_font)
+    metrics = QFontMetrics(note_font)
+    padding_x = 2
+    padding_y = 2
+    max_width = max(10, int(rect.width()) - 6)
+    elided = metrics.elidedText(note, Qt.TextElideMode.ElideRight, max_width - padding_x * 2)
+    text_width = metrics.horizontalAdvance(elided)
+    text_height = metrics.height()
+    label_width = min(max_width, text_width + padding_x * 2)
+    label_height = text_height + padding_y * 2
+    label_rect = QRectF(rect.right() - label_width + 5, rect.top() - 5, label_width, label_height)
+    painter.setBrush(QColor(255, 235, 80))
+    painter.setPen(Qt.GlobalColor.black)
+    painter.drawRect(label_rect)
+    text_rect = QRectF(
+        label_rect.left() + padding_x,
+        label_rect.top() + padding_y,
+        label_rect.width() - padding_x * 2,
+        label_rect.height() - padding_y * 2,
+    )
+    painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+    painter.restore()
+
+
 def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
     merged_assignments: list[Assignment] = []
     for assignment in assignments:
         found_match = False
         for merged in merged_assignments:
-            if merged.task_id == assignment.task_id and merged.employee_id == assignment.employee_id:
+            if (
+                merged.task_id == assignment.task_id
+                and merged.employee_id == assignment.employee_id
+                and merged.note == assignment.note
+            ):
                 if assignment.timespan.end == merged.timespan.start:
                     merged.timespan.start = assignment.timespan.start
                     found_match = True
@@ -82,6 +116,7 @@ def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
                     employee_id=assignment.employee_id,
                     task_id=assignment.task_id,
                     timespan=Timespan(start=assignment.timespan.start, end=assignment.timespan.end),
+                    note=assignment.note,
                 )
             )
 
@@ -131,7 +166,11 @@ def _employee_day_lines(
         if assignment.timespan.start > prev_end:
             lines.append(("Pause", str(Timespan(prev_end, assignment.timespan.start))))
         task = daily_schedule.task_manager.get(assignment.task_id)
-        lines.append((task.name, str(assignment.timespan)))
+        if assignment.note:
+            label = f"{task.name} ({assignment.note})"
+        else:
+            label = task.name
+        lines.append((label, str(assignment.timespan)))
         prev_end = assignment.timespan.end
 
     return lines, day_total_minutes
@@ -334,7 +373,11 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                         text_color = legible_text_color(employee.color)
                         painter.fillRect(rect, employee.color)
                         painter.setPen(text_color)
-                        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, employee.name)
+                        painter.drawText(
+                            rect, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter, employee.name
+                        )
+                        if assignment.note:
+                            _draw_note_label(painter, rect, assignment.note, base_font)
                         painter.restore()
 
                     current_row += num_rows

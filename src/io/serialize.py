@@ -80,6 +80,7 @@ def assignment_to_dict(assignment: Assignment) -> dict[str, Any]:
         "employee_id": str(assignment.employee_id),
         "task_id": str(assignment.task_id),
         "timespan": timespan_to_dict(assignment.timespan),
+        "note": assignment.note,
     }
 
 
@@ -88,6 +89,7 @@ def dict_to_assignment(data: dict[str, Any]) -> Assignment:
         employee_id=int(data["employee_id"]),
         task_id=int(data["task_id"]),
         timespan=dict_to_timespan(data["timespan"]),
+        note=str(data.get("note", "")),
     )
 
 

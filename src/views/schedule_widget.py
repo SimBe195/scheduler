@@ -295,8 +295,14 @@ class ScheduleWidget(QWidget):
             )
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 timespan = dialog.get_timespan()
+                note = dialog.get_note()
                 self.assignment_created.emit(
-                    Assignment(employee_id=self._current_employee_id, task_id=task_id, timespan=timespan)
+                    Assignment(
+                        employee_id=self._current_employee_id,
+                        task_id=task_id,
+                        timespan=timespan,
+                        note=note,
+                    )
                 )
             event.accept()
             return
@@ -312,12 +318,19 @@ class ScheduleWidget(QWidget):
                     slot=slot,
                     start=assignment.timespan.start,
                     end=assignment.timespan.end,
+                    note=assignment.note,
                 )
                 if dialog.exec() == QDialog.DialogCode.Accepted:
                     timespan = dialog.get_timespan()
+                    note = dialog.get_note()
                     self.assignment_deleted.emit(assignment_id)
                     self.assignment_created.emit(
-                        Assignment(employee_id=assignment.employee_id, task_id=task_id, timespan=timespan)
+                        Assignment(
+                            employee_id=assignment.employee_id,
+                            task_id=task_id,
+                            timespan=timespan,
+                            note=note,
+                        )
                     )
                 event.accept()
                 return
@@ -348,12 +361,19 @@ class ScheduleWidget(QWidget):
                 slot=slot,
                 start=assignment.timespan.start,
                 end=assignment.timespan.end,
+                note=assignment.note,
             )
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 timespan = dialog.get_timespan()
+                note = dialog.get_note()
                 self.assignment_deleted.emit(assignment_id)
                 self.assignment_created.emit(
-                    Assignment(employee_id=assignment.employee_id, task_id=assignment.task_id, timespan=timespan)
+                    Assignment(
+                        employee_id=assignment.employee_id,
+                        task_id=assignment.task_id,
+                        timespan=timespan,
+                        note=note,
+                    )
                 )
             event.accept()
             return
@@ -569,7 +589,37 @@ class ScheduleWidget(QWidget):
                 Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter,
                 self._employees[assignment.employee_id].name,
             )
+            if assignment.note:
+                self._draw_note_label(painter, rect, assignment.note)
             painter.restore()
+
+    def _draw_note_label(self, painter: QPainter, rect: QRectF, note: str) -> None:
+        painter.save()
+        note_font = QFont(self._font)
+        note_font.setBold(False)
+        note_font.setPointSize(max(6, note_font.pointSize() - 2))
+        painter.setFont(note_font)
+        metrics = QFontMetrics(note_font)
+        padding_x = 2
+        padding_y = 2
+        max_width = max(10, int(rect.width()) - 6)
+        elided = metrics.elidedText(note, Qt.TextElideMode.ElideRight, max_width - padding_x * 2)
+        text_width = metrics.horizontalAdvance(elided)
+        text_height = metrics.height()
+        label_width = min(max_width, text_width + padding_x * 2)
+        label_height = text_height + padding_y * 2
+        label_rect = QRectF(rect.right() - label_width + 5, rect.top() - 5, label_width, label_height)
+        painter.setBrush(QColor(255, 235, 80))
+        painter.setPen(Qt.GlobalColor.black)
+        painter.drawRect(label_rect)
+        text_rect = QRectF(
+            label_rect.left() + padding_x,
+            label_rect.top() + padding_y,
+            label_rect.width() - padding_x * 2,
+            label_rect.height() - padding_y * 2,
+        )
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+        painter.restore()
 
     def _get_rect_for_timespan(self, timespan: Timespan, start_row: int, num_rows: int = 1) -> QRectF:
         day_minutes = TIME_START.secsTo(TIME_END) / 60

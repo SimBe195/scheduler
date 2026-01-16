@@ -9,3 +9,4 @@ class Assignment:
     employee_id: ID
     task_id: ID
     timespan: Timespan
+    note: str = ""
