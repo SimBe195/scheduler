@@ -521,7 +521,7 @@ class ScheduleWidget(QWidget):
         painter.save()
 
         # Task header background
-        painter.fillRect(0, 0, self.row_label_width, self.height(), self.color_palette.accent())
+        painter.fillRect(0, 0, self.row_label_width, self.height(), self.color_palette.midlight())
 
         # Grid background
         painter.fillRect(self.row_label_width, 0, self.grid_width, self.height(), self.color_palette.dark())

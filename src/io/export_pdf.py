@@ -256,7 +256,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     work_rect.top() + header_height,
                     row_label_width,
                     row_area_height,
-                    palette.accent(),
+                    palette.midlight(),
                 )
 
                 # Grid background
