@@ -2,17 +2,18 @@ from PySide6.QtCore import QSize, Signal
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
-from src.assignment import Assignment
-from src.employee import Employee
-from src.task import Task
-from src.types import ID, Weekday
-from src.views.time_header_widget import TimeHeaderWidget
+from ..assignment import Assignment
+from ..employee import Employee
+from ..task import Task
+from ..types import ID, Weekday
+from ..views.time_header_widget import TimeHeaderWidget
 from .schedule_widget import ScheduleWidget
 
 
 class DaySelectionPanel(QWidget):
     current_day_changed = Signal(Weekday)
     assignment_created = Signal(Weekday, Assignment)
+    assignment_edited = Signal(Weekday, ID, Assignment)
     assignment_deleted = Signal(Weekday, ID)
     tasks_reordered = Signal(Weekday, list)
 
@@ -35,13 +36,18 @@ class DaySelectionPanel(QWidget):
 
             schedule_view = ScheduleWidget()
             schedule_view.assignment_created.connect(self._on_assignment_created)
+            schedule_view.assignment_edited.connect(self._on_assignment_edited)
             schedule_view.assignment_deleted.connect(self._on_assignment_deleted)
             schedule_view.tasks_reordered.connect(self._on_tasks_reordered)
 
             schedule_scroll_area = QScrollArea()
             schedule_scroll_area.setWidgetResizable(True)
-            schedule_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            schedule_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+            schedule_scroll_area.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            )
+            schedule_scroll_area.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+            )
             schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
             schedule_scroll_area.setWidget(schedule_view)
             schedule_view.set_scroll_area(schedule_scroll_area)
@@ -67,6 +73,9 @@ class DaySelectionPanel(QWidget):
     def _on_assignment_created(self, assignment: Assignment) -> None:
         self.assignment_created.emit(self.get_current_day(), assignment)
 
+    def _on_assignment_edited(self, assignment_id: ID, assignment: Assignment) -> None:
+        self.assignment_edited.emit(self.get_current_day(), assignment_id, assignment)
+
     def _on_assignment_deleted(self, assignment_id: ID) -> None:
         self.assignment_deleted.emit(self.get_current_day(), assignment_id)
 
@@ -77,12 +86,21 @@ class DaySelectionPanel(QWidget):
         for view in self._schedule_views.values():
             view.set_current_employee_id(employee_id)
 
-    def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
+    def set_employees(
+        self, employees: list[tuple[ID, Employee]], update: bool = True
+    ) -> None:
         for weekday in Weekday:
             self._schedule_views[weekday].set_employees(employees, update=update)
 
-    def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
+    def set_tasks(
+        self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True
+    ) -> None:
         self._schedule_views[weekday].set_tasks(tasks, update=update)
 
-    def set_assignments(self, weekday: Weekday, assignments: list[tuple[ID, Assignment]], update: bool = True) -> None:
+    def set_assignments(
+        self,
+        weekday: Weekday,
+        assignments: list[tuple[ID, Assignment]],
+        update: bool = True,
+    ) -> None:
         self._schedule_views[weekday].set_assignments(assignments, update=update)

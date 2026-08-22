@@ -1,8 +1,8 @@
+import logging
 from pathlib import Path
 
-from PySide6.QtCore import QMargins, QRect, QTime, QRectF
+from PySide6.QtCore import QMargins, QRect, QTime
 from PySide6.QtGui import (
-    QColor,
     QFont,
     QFontMetrics,
     QPageLayout,
@@ -13,12 +13,15 @@ from PySide6.QtGui import (
     Qt,
 )
 
-from src.assignment import Assignment
-from src.colors import legible_text_color
-from src.schedule_model import ScheduleModel
-from src.task import Task
-from src.timespan import Timespan, format_minutes
-from src.types import ID, Weekday
+from ..assignment import Assignment
+from ..colors import legible_text_color
+from ..painting import draw_note_label, rect_for_timespan
+from ..schedule_model import ScheduleModel
+from ..task import Task
+from ..timespan import Timespan, format_minutes
+from ..types import ID, Weekday
+
+logger = logging.getLogger(__name__)
 
 
 def _employees_for_task(task_id: ID, task: Task, assignments: list[Assignment]) -> list[ID]:
@@ -39,57 +42,6 @@ def _employees_for_task(task_id: ID, task: Task, assignments: list[Assignment]) 
     employee_list.sort(key=lambda id: employee_start_times[id])
 
     return employee_list
-
-
-def _rect_for_timespan(
-    day_start: QTime,
-    day_end: QTime,
-    timespan: Timespan,
-    start_row: int,
-    num_rows: int,
-    row_label_width: int,
-    header_height: int,
-    row_height: int,
-    grid_width: int,
-) -> QRectF:
-    day_minutes = day_start.secsTo(day_end) // 60
-    start_minute = day_start.secsTo(timespan.start) // 60
-    duration_minutes = timespan.total_minutes()
-    x = row_label_width + int(start_minute / day_minutes * grid_width) + 0.5
-    y = header_height + start_row * row_height + 0.5
-    w = int(duration_minutes / day_minutes * grid_width) - 1
-    h = num_rows * row_height - 1
-
-    return QRectF(x, y, w, h)
-
-
-def _draw_note_label(painter: QPainter, rect: QRectF, note: str, base_font: QFont) -> None:
-    painter.save()
-    note_font = QFont(base_font)
-    note_font.setBold(True)
-    note_font.setPointSize(max(6, base_font.pointSize() - 1))
-    painter.setFont(note_font)
-    metrics = QFontMetrics(note_font)
-    padding_x = 2
-    padding_y = 2
-    max_width = max(10, int(rect.width()) - 6)
-    elided = metrics.elidedText(note, Qt.TextElideMode.ElideRight, max_width - padding_x * 2)
-    text_width = metrics.horizontalAdvance(elided)
-    text_height = metrics.height()
-    label_width = min(max_width, text_width + padding_x * 2)
-    label_height = text_height + padding_y * 2
-    label_rect = QRectF(rect.right() - label_width + 5, rect.top() - 5, label_width, label_height)
-    painter.setBrush(QColor(255, 235, 80))
-    painter.setPen(Qt.GlobalColor.black)
-    painter.drawRect(label_rect)
-    text_rect = QRectF(
-        label_rect.left() + padding_x,
-        label_rect.top() + padding_y,
-        label_rect.width() - padding_x * 2,
-        label_rect.height() - padding_y * 2,
-    )
-    painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
-    painter.restore()
 
 
 def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
@@ -190,6 +142,11 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
 
         palette = QPalette()
         painter = QPainter(printer)
+        # QPainter reports an unwritable target by staying inactive rather than
+        # raising, so this has to be checked explicitly.
+        if not painter.isActive():
+            logger.error("PDF konnte nicht geöffnet werden: %s", path)
+            return False
 
         title_font = QFont(base_font)
         title_font.setBold(True)
@@ -205,7 +162,8 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
             // row_height,
         )
 
-        for weekday_idx, weekday in enumerate(Weekday):
+        has_drawn_a_page = False
+        for weekday in Weekday:
             daily_schedule = schedule_model.get_daily_schedule(weekday)
             tasks = daily_schedule.task_manager.all()
             assignments = daily_schedule.assignment_manager.all()
@@ -229,8 +187,11 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                             page_assignments.append(assignment)
                 if len(page_assignments) == 0:
                     continue
-                if weekday_idx > 0 or page_idx > 0:
+                # Guard on what has actually been drawn, not on the day index,
+                # or a day without assignments leaves a blank page behind.
+                if has_drawn_a_page:
                     printer.newPage()
+                has_drawn_a_page = True
 
                 page_rect = printer.pageLayout().paintRectPixels(printer.resolution())
                 title_rect = QRect(page_rect.left(), page_rect.top(), page_rect.width(), title_height)
@@ -286,7 +247,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     page_time_ticks.add(assignment.timespan.start)
                     page_time_ticks.add(assignment.timespan.end)
 
-                page_time_ticks = list(sorted(page_time_ticks))
+                page_time_ticks = sorted(page_time_ticks)
 
                 page_start_time = page_time_ticks[0]
                 page_end_time = page_time_ticks[-1]
@@ -354,16 +315,16 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                         if assignment.task_id != task_id:
                             continue
                         employee_id = assignment.employee_id
-                        rect = _rect_for_timespan(
+                        rect = rect_for_timespan(
+                            timespan=assignment.timespan,
                             day_start=page_start_time,
                             day_end=page_end_time,
-                            timespan=assignment.timespan,
                             start_row=id_to_row[employee_id],
                             num_rows=1,
-                            row_label_width=row_label_width,
-                            header_height=header_height,
                             row_height=row_height,
                             grid_width=grid_width,
+                            row_label_width=row_label_width,
+                            top_offset=header_height,
                         )
                         rect.translate(work_rect.left(), work_rect.top())
 
@@ -377,7 +338,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                             rect, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter, employee.name
                         )
                         if assignment.note:
-                            _draw_note_label(painter, rect, assignment.note, base_font)
+                            draw_note_label(painter, rect, assignment.note, base_font, bold=True)
                         painter.restore()
 
                     current_row += num_rows
@@ -385,9 +346,9 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 painter.setFont(base_font)
         painter.end()
         return True
-    except Exception as e:
-        print(e)
-        return True
+    except Exception:
+        logger.exception("Export des Gesamtplans fehlgeschlagen")
+        return False
 
 
 def export_employee_overviews_to_pdf(
@@ -405,6 +366,9 @@ def export_employee_overviews_to_pdf(
         printer.setPageMargins(QMargins(10, 10, 10, 12))
 
         painter = QPainter(printer)
+        if not painter.isActive():
+            logger.error("PDF konnte nicht geöffnet werden: %s", path)
+            return False
 
         title_font = QFont(base_font)
         title_font.setBold(True)
@@ -549,6 +513,6 @@ def export_employee_overviews_to_pdf(
 
         painter.end()
         return True
-    except Exception as e:
-        print(e)
+    except Exception:
+        logger.exception("Export der Mitarbeiter-Übersichten fehlgeschlagen")
         return False

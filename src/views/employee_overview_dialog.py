@@ -11,13 +11,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.schedule_model import ScheduleModel
-from src.timespan import Timespan, format_minutes
-from src.types import ID, Weekday
+from ..schedule_model import ScheduleModel
+from ..timespan import Timespan, format_minutes
+from ..types import ID, Weekday
 
 
 class EmployeeOverviewDialog(QDialog):
-    def __init__(self, schedule_model: ScheduleModel, employee_id: ID, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        schedule_model: ScheduleModel,
+        employee_id: ID,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
 
         self.setWindowTitle("Mitarbeiter Übersicht")
@@ -39,11 +44,15 @@ class EmployeeOverviewDialog(QDialog):
         name_label.setFont(font)
         header.addWidget(name_label)
 
-        target_label = QLabel(f"Soll-Zeit: {format_minutes(employee.total_minutes)} Stunden")
+        target_label = QLabel(
+            f"Soll-Zeit: {format_minutes(employee.total_minutes)} Stunden"
+        )
         header.addWidget(target_label)
 
         assigned_total = self._model.employee_assigned_minutes(employee_id)
-        assigned_label = QLabel(f"Zugeteilt: {format_minutes(int(assigned_total))} Stunden")
+        assigned_label = QLabel(
+            f"Zugeteilt: {format_minutes(int(assigned_total))} Stunden"
+        )
         header.addWidget(assigned_label)
 
         layout.addSpacing(20)
@@ -60,11 +69,19 @@ class EmployeeOverviewDialog(QDialog):
 
             daily_schedule = self._model.get_daily_schedule(weekday=weekday)
             employee_assignments = [
-                assignment for _, assignment in daily_schedule.assignments_for_employee(employee_id)
+                assignment
+                for _, assignment in daily_schedule.assignments_for_employee(
+                    employee_id
+                )
             ]
-            day_total_minutes = sum(assignment.timespan.total_minutes() for assignment in employee_assignments)
+            day_total_minutes = sum(
+                assignment.timespan.total_minutes()
+                for assignment in employee_assignments
+            )
 
-            group_layout.addWidget(QLabel(f"Gesamt: {format_minutes(day_total_minutes)} Stunden"))
+            group_layout.addWidget(
+                QLabel(f"Gesamt: {format_minutes(day_total_minutes)} Stunden")
+            )
 
             assignment_list = QListWidget()
             assignment_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
@@ -80,11 +97,15 @@ class EmployeeOverviewDialog(QDialog):
             for assignment in employee_assignments:
                 if assignment.timespan.start > prev_end:
                     assignment_list.addItem(
-                        QListWidgetItem(f"Pause von {Timespan(prev_end, assignment.timespan.start)}")
+                        QListWidgetItem(
+                            f"Pause von {Timespan(prev_end, assignment.timespan.start)}"
+                        )
                     )
                 prev_end = assignment.timespan.end
                 task = daily_schedule.task_manager.get(assignment.task_id)
-                assignment_list.addItem(QListWidgetItem(f"{task.name} von {assignment.timespan}"))
+                assignment_list.addItem(
+                    QListWidgetItem(f"{task.name} von {assignment.timespan}")
+                )
 
         button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         button_box.accepted.connect(self.accept)

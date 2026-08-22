@@ -1,15 +1,21 @@
 from PySide6.QtCore import QTime
-from .timespan import Timespan
+
 from .assignment import Assignment
 from .employee import Employee
 from .manager import Manager
 from .task import Task
+from .timespan import STEP_MINUTES, GroupTimespan, Timespan, format_minutes
 from .types import ID, Weekday
 from .warnings import ScheduleWarning, WarningType
 
 
 class AssignmentFailedException(Exception):
     pass
+
+
+MAX_RUN_MINUTES = 6 * 60
+SHORT_RUN_MINUTES = 60
+LONG_BREAK_MINUTES = 30
 
 
 class DailySchedule:
@@ -24,7 +30,7 @@ class DailySchedule:
                 result.append((assignment_id, assignment))
         return result
 
-    def employee_assigned_minutes(self, employee_id: ID) -> float:
+    def employee_assigned_minutes(self, employee_id: ID) -> int:
         total_minutes = 0
         for _, assignment in self.assignment_manager.all():
             if assignment.employee_id == employee_id:
@@ -32,60 +38,137 @@ class DailySchedule:
 
         return total_minutes
 
+    def slot_for(self, task_id: ID, timespan: Timespan) -> GroupTimespan | None:
+        """The slot that fully contains ``timespan``, or None if there is none."""
+        if not self.task_manager.has_id(task_id):
+            return None
+        for slot in self.task_manager.get(task_id).slots:
+            if slot.start <= timespan.start and slot.end >= timespan.end:
+                return slot
+        return None
+
     def assignment_fits_a_slot(self, assignment: Assignment) -> bool:
+        return self.slot_for(assignment.task_id, assignment.timespan) is not None
+
+    def validate_assignment(
+        self,
+        assignment: Assignment,
+        employee_manager: "Manager[Employee] | None" = None,
+        ignore_ids: frozenset[ID] = frozenset(),
+    ) -> None:
+        """Raise AssignmentFailedException unless ``assignment`` may be stored.
+
+        ``ignore_ids`` excludes existing assignments from the conflict checks,
+        which is what lets an assignment be edited in place.
+        """
+        if not self.task_manager.has_id(assignment.task_id):
+            raise AssignmentFailedException("Zuteilung verweist auf eine unbekannte Aufgabe.")
+
+        if employee_manager is not None and not employee_manager.has_id(assignment.employee_id):
+            raise AssignmentFailedException("Zuteilung verweist auf einen unbekannten Mitarbeiter.")
+
+        timespan = assignment.timespan
+
+        if timespan.start >= timespan.end:
+            raise AssignmentFailedException(
+                f"Ungültiger Zeitraum {timespan}: Die Startzeit muss vor der Endzeit liegen."
+            )
+
+        if not timespan.is_aligned():
+            raise AssignmentFailedException(
+                f"Ungültiger Zeitraum {timespan}: Zeiten müssen in {STEP_MINUTES}-Minuten-Schritten angegeben werden."
+            )
+
         task = self.task_manager.get(assignment.task_id)
-        for slot in task.slots:
-            if not slot.overlaps(assignment.timespan):
-                continue
-            if slot.start <= assignment.timespan.start and slot.end >= assignment.timespan.end:
-                return True
+        slot = self.slot_for(assignment.task_id, timespan)
+        if slot is None:
+            raise AssignmentFailedException(f"Zeitraum {timespan} für Zuteilung passt in keinen Slot der Aufgabe.")
 
-        return False
-
-    def add_assignment(self, assignment: Assignment) -> None:
-        # Check whether the employee is assigned somewhere else at the same time
-        for _, other_assignment in self.assignment_manager.all():
-            if not assignment.timespan.overlaps(other_assignment.timespan):
+        # No employee may be in two places at once. Because `overlaps` is true
+        # for any shared minute, this also rules out one assignment nested
+        # inside another.
+        for other_id, other in self.assignment_manager.all():
+            if other_id in ignore_ids:
                 continue
-            if assignment.employee_id == other_assignment.employee_id:
-                other_task = self.task_manager.get(other_assignment.task_id)
+            if other.employee_id != assignment.employee_id:
+                continue
+            if not timespan.overlaps(other.timespan):
+                continue
+            other_task = self.task_manager.get(other.task_id)
+            raise AssignmentFailedException(
+                f'Zuteilung nicht möglich, da bereits eine andere Zuteilung zu Aufgabe "{other_task.name}" '
+                f"im Zeitraum {other.timespan} vorliegt."
+            )
+
+        # The slot's maximum head count must hold at every point in time.
+        # Only assignments belonging to this same slot are counted.
+        concurrent_candidates = [
+            other
+            for other_id, other in self.assignment_manager.all()
+            if other_id not in ignore_ids
+            and other.task_id == assignment.task_id
+            and self.slot_for(assignment.task_id, other.timespan) is slot
+        ]
+
+        tick = timespan.start
+        while tick < timespan.end:
+            overlapped = sum(1 for other in concurrent_candidates if other.timespan.contains(tick))
+            if overlapped >= slot.max_people:
                 raise AssignmentFailedException(
-                    f'Zuteilung nicht möglich, da bereits eine andere Zuteilung zu Aufgabe "{other_task.name}" im Zeitraum {other_assignment.timespan} vorliegt.'
+                    f'Zuteilung zu Aufgabe "{task.name}" nicht möglich, da zu Zeitpunkt '
+                    f"{tick.toString('HH:mm')} bereits die maximale Personenzahl von "
+                    f"{slot.max_people} erreicht ist."
                 )
+            tick = tick.addSecs(STEP_MINUTES * 60)
 
-        # Check whether the maximum people count of the assigned task is broken
-        task = self.task_manager.get(assignment.task_id)
-        for slot in task.slots:
-            if not slot.overlaps(assignment.timespan):
-                continue
-            if slot.start > assignment.timespan.start or slot.end < assignment.timespan.end:
-                raise AssignmentFailedException(
-                    f"Zeitraum {assignment.timespan} für Zuteilung passt nicht in Slot von {slot}."
-                )
-            max_allowed = slot.max_people
-            tick = assignment.timespan.start
-            while tick < assignment.timespan.end:
-                overlapped_assignments = 0
-                for _, other_assignment in self.assignment_manager.all():
-                    if other_assignment.task_id != assignment.task_id:
-                        continue
-                    if other_assignment.timespan.contains(tick):
-                        overlapped_assignments += 1
-                if overlapped_assignments >= max_allowed:
-                    raise AssignmentFailedException(
-                        f"Zuteilung nicht möglich, da zu Zeitpunkt {tick.toString('HH:mm')} bereits die maximale Personenzahl von {max_allowed} erreicht ist."
-                    )
-                tick = tick.addSecs(5 * 60)
+    def add_assignment(
+        self, assignment: Assignment, employee_manager: "Manager[Employee] | None" = None
+    ) -> ID:
+        self.validate_assignment(assignment, employee_manager=employee_manager)
+        return self.assignment_manager.add(assignment)
 
-        self.assignment_manager.add(assignment)
+    def replace_assignment(
+        self,
+        assignment_id: ID,
+        assignment: Assignment,
+        employee_manager: "Manager[Employee] | None" = None,
+    ) -> None:
+        """Validate ``assignment`` and, only if it holds, swap it in place.
 
-    def edit_task(self, task_id: ID, task: Task) -> None:
+        Keeping this a single operation is what stops a rejected edit from
+        destroying the assignment it was meant to change.
+        """
+        if not self.assignment_manager.has_id(assignment_id):
+            raise AssignmentFailedException("Die zu bearbeitende Zuteilung existiert nicht mehr.")
+        self.validate_assignment(
+            assignment, employee_manager=employee_manager, ignore_ids=frozenset({assignment_id})
+        )
+        self.assignment_manager.set(assignment_id, assignment)
+
+    def restore_assignment(
+        self,
+        assignment_id: ID,
+        assignment: Assignment,
+        employee_manager: "Manager[Employee] | None" = None,
+    ) -> None:
+        """Validate ``assignment`` and store it under a caller-chosen id.
+
+        Used when loading a file, where the stored ids are kept.
+        """
+        self.validate_assignment(assignment, employee_manager=employee_manager)
+        self.assignment_manager.set(assignment_id, assignment)
+
+    def edit_task(self, task_id: ID, task: Task) -> int:
+        """Apply new task data, re-cutting existing assignments to the new slots.
+
+        Returns the number of assignments that could not be kept.
+        """
         if not self.task_manager.has_id(task_id):
             self.task_manager.set(task_id, task)
-            return
+            return 0
 
         removed_assignments = []
-        new_assignments = []
+        recut_assignments = []
         for assignment_id, assignment in self.assignment_manager.all():
             if assignment.task_id != task_id:
                 continue
@@ -94,7 +177,7 @@ class DailySchedule:
             for slot in task.slots:
                 intersection = assignment.timespan.intersection(slot)
                 if intersection is not None:
-                    new_assignments.append(
+                    recut_assignments.append(
                         Assignment(
                             employee_id=assignment.employee_id,
                             task_id=task_id,
@@ -106,10 +189,17 @@ class DailySchedule:
         for assignment_id in removed_assignments:
             self.assignment_manager.remove(assignment_id)
 
-        for assignment in new_assignments:
-            self.assignment_manager.add(assignment)
-
         self.task_manager.set(task_id, task)
+
+        dropped = len(removed_assignments)
+        for assignment in recut_assignments:
+            try:
+                self.add_assignment(assignment)
+            except AssignmentFailedException:
+                continue
+            dropped -= 1
+
+        return max(0, dropped)
 
     def remove_task(self, task_id: ID) -> None:
         removed_assignments = []
@@ -139,15 +229,9 @@ class DailySchedule:
 class ScheduleModel:
     def __init__(self):
         self.employee_manager = Manager[Employee]()
-        self.daily_schedules = {
-            Weekday.MONDAY: DailySchedule(),
-            Weekday.TUESDAY: DailySchedule(),
-            Weekday.WEDNESDAY: DailySchedule(),
-            Weekday.THURSDAY: DailySchedule(),
-            Weekday.FRIDAY: DailySchedule(),
-        }
+        self.daily_schedules = {weekday: DailySchedule() for weekday in Weekday}
 
-    def employee_assigned_minutes(self, employee_id: ID) -> float:
+    def employee_assigned_minutes(self, employee_id: ID) -> int:
         return sum(
             daily_schedule.employee_assigned_minutes(employee_id) for daily_schedule in self.daily_schedules.values()
         )
@@ -163,8 +247,8 @@ class ScheduleModel:
         for schedule in self.daily_schedules.values():
             schedule.clear()
 
-    def add_employee(self, employee: Employee) -> None:
-        self.employee_manager.add(employee)
+    def add_employee(self, employee: Employee) -> ID:
+        return self.employee_manager.add(employee)
 
     def set_employee(self, employee_id: ID, employee: Employee) -> None:
         self.employee_manager.set(employee_id, employee)
@@ -175,11 +259,11 @@ class ScheduleModel:
         for weekday in Weekday:
             self.get_daily_schedule(weekday=weekday).remove_employee(employee_id)
 
-    def add_task(self, weekday: Weekday, task: Task) -> None:
-        self.get_daily_schedule(weekday=weekday).task_manager.add(task)
+    def add_task(self, weekday: Weekday, task: Task) -> ID:
+        return self.get_daily_schedule(weekday=weekday).task_manager.add(task)
 
-    def set_task(self, weekday: Weekday, task_id: ID, task: Task) -> None:
-        self.get_daily_schedule(weekday=weekday).task_manager.set(task_id, task)
+    def edit_task(self, weekday: Weekday, task_id: ID, task: Task) -> int:
+        return self.get_daily_schedule(weekday=weekday).edit_task(task_id, task)
 
     def remove_task(self, weekday: Weekday, task_id: ID) -> None:
         self.get_daily_schedule(weekday=weekday).remove_task(task_id)
@@ -187,8 +271,18 @@ class ScheduleModel:
     def set_task_order(self, weekday: Weekday, order: list[ID]) -> None:
         self.get_daily_schedule(weekday=weekday).task_manager.set_order(order)
 
-    def add_assignment(self, weekday: Weekday, assignment: Assignment) -> None:
-        return self.get_daily_schedule(weekday=weekday).add_assignment(assignment)
+    def add_assignment(self, weekday: Weekday, assignment: Assignment) -> ID:
+        return self.get_daily_schedule(weekday=weekday).add_assignment(
+            assignment, employee_manager=self.employee_manager
+        )
+
+    def replace_assignment(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> None:
+        self.get_daily_schedule(weekday=weekday).replace_assignment(
+            assignment_id, assignment, employee_manager=self.employee_manager
+        )
+
+    def remove_assignment(self, weekday: Weekday, assignment_id: ID) -> None:
+        self.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
 
     def set_employee_order(self, order: list[ID]) -> None:
         self.employee_manager.set_order(order)
@@ -221,133 +315,153 @@ class ScheduleModel:
 
         return removed
 
-    def compute_warnings(self) -> list[ScheduleWarning]:
+    def _employee_hours_warnings(self) -> list[ScheduleWarning]:
         warnings = []
-
         for employee_id, employee in self.employee_manager.all():
-            assigned_minutes = self.employee_assigned_minutes(employee_id)
-            delta = assigned_minutes - employee.total_minutes
+            delta = self.employee_assigned_minutes(employee_id) - employee.total_minutes
 
             if delta < 0:
                 warnings.append(
                     ScheduleWarning(
                         warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
-                        message=f'Mitarbeiter "{employee.name}" unterschreitet die Soll-Stunden um {(-delta)//60:02d}:{(-delta)%60:02d} Stunden.',
+                        message=f'Mitarbeiter "{employee.name}" unterschreitet die Soll-Stunden um '
+                        f"{format_minutes(-delta)} Stunden.",
                     )
                 )
             elif delta > 0:
                 warnings.append(
                     ScheduleWarning(
-                        warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
-                        message=f'Mitarbeiter "{employee.name}" überschreitet die Soll-Stunden um {delta//60:02d}:{delta%60:02d} Stunden.',
+                        warning_type=WarningType.EMPLOYEE_OVER_HOURS,
+                        message=f'Mitarbeiter "{employee.name}" überschreitet die Soll-Stunden um '
+                        f"{format_minutes(delta)} Stunden.",
+                    )
+                )
+        return warnings
+
+    def _understaffing_warnings(self, weekday: Weekday, daily_schedule: DailySchedule) -> list[ScheduleWarning]:
+        warnings = []
+
+        task_assigns: dict[ID, list[Assignment]] = {}
+        for _, assignment in daily_schedule.assignment_manager.all():
+            task_assigns.setdefault(assignment.task_id, []).append(assignment)
+
+        for task_id, task in daily_schedule.task_manager.all():
+            for slot in task.slots:
+                if slot.min_people <= 0:
+                    continue
+
+                understaffed_timespans: list[Timespan] = []
+                curr_span_start: QTime | None = None
+                curr_time = slot.start
+                while curr_time < slot.end:
+                    assigns_at_time = sum(
+                        1 for assignment in task_assigns.get(task_id, []) if assignment.timespan.contains(curr_time)
+                    )
+
+                    if assigns_at_time < slot.min_people:
+                        if curr_span_start is None:
+                            curr_span_start = curr_time
+                    elif curr_span_start is not None:
+                        understaffed_timespans.append(Timespan(curr_span_start, curr_time))
+                        curr_span_start = None
+
+                    curr_time = curr_time.addSecs(STEP_MINUTES * 60)
+
+                if curr_span_start is not None:
+                    understaffed_timespans.append(Timespan(curr_span_start, curr_time))
+
+                for span in understaffed_timespans:
+                    warnings.append(
+                        ScheduleWarning(
+                            warning_type=WarningType.SLOT_UNDERSTAFFED,
+                            message=f'Aufgabe "{task.name}" am {weekday.value} ist von '
+                            f"{span.start.toString('HH:mm')} Uhr bis {span.end.toString('HH:mm')} Uhr unterbesetzt.",
+                        )
+                    )
+
+        return warnings
+
+    def _employee_day_warnings(self, weekday: Weekday, daily_schedule: DailySchedule) -> list[ScheduleWarning]:
+        warnings = []
+
+        for employee_id, employee in self.employee_manager.all():
+            assignments = [assignment for _, assignment in daily_schedule.assignments_for_employee(employee_id)]
+            if not assignments:
+                continue
+
+            assignments.sort(key=lambda assignment: assignment.timespan.start)
+
+            runs: list[Timespan] = []
+            breaks: list[Timespan] = []
+
+            curr_run_start = assignments[0].timespan.start
+            curr_run_end = assignments[0].timespan.end
+
+            for assignment in assignments[1:]:
+                if assignment.timespan.start < curr_run_end:
+                    warnings.append(
+                        ScheduleWarning(
+                            warning_type=WarningType.EMPLOYEE_DUAL_ASSIGNED,
+                            message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} von '
+                            f"{assignment.timespan.start.toString('HH:mm')} Uhr bis "
+                            f"{curr_run_end.toString('HH:mm')} Uhr zwei Aufgaben gleichzeitig zugewiesen.",
+                        )
+                    )
+                elif assignment.timespan.start > curr_run_end:
+                    runs.append(Timespan(curr_run_start, curr_run_end))
+                    breaks.append(Timespan(curr_run_end, assignment.timespan.start))
+                    curr_run_start = assignment.timespan.start
+                # An assignment nested inside the current run must not shorten
+                # it, so the run always extends to the latest end seen so far.
+                curr_run_end = max(curr_run_end, assignment.timespan.end)
+
+            runs.append(Timespan(curr_run_start, curr_run_end))
+
+            for run in runs:
+                if run.total_minutes() > MAX_RUN_MINUTES:
+                    warnings.append(
+                        ScheduleWarning(
+                            warning_type=WarningType.NO_BREAK,
+                            message=f'Mitarbeiter "{employee.name}" arbeitet am {weekday.value} von '
+                            f"{run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr ohne Pause.",
+                        )
+                    )
+
+                if run.total_minutes() <= SHORT_RUN_MINUTES:
+                    warnings.append(
+                        ScheduleWarning(
+                            warning_type=WarningType.SHORT_WORKTIME,
+                            message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} einen kurzen '
+                            f"Arbeitsabschnitt von {run.start.toString('HH:mm')} Uhr bis "
+                            f"{run.end.toString('HH:mm')} Uhr.",
+                        )
+                    )
+
+            if len(breaks) > 1:
+                warnings.append(
+                    ScheduleWarning(
+                        warning_type=WarningType.MULTIPLE_BREAKS,
+                        message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} {len(breaks)} Pausen.',
                     )
                 )
 
-        for weekday, daily_schedule in self.daily_schedules.items():
-            task_assigns: dict[ID, list[ID]] = {}
-            employee_assigns: dict[ID, list[ID]] = {}
-
-            for assignment_id, assignment in daily_schedule.assignment_manager.all():
-                task_assigns.setdefault(assignment.task_id, []).append(assignment_id)
-                employee_assigns.setdefault(assignment.employee_id, []).append(assignment_id)
-
-            for task_id, task in daily_schedule.task_manager.all():
-                for slot in task.slots:
-                    if slot.min_people <= 0:
-                        continue
-
-                    understaffed_timespans: list[Timespan] = []
-                    curr_span_start: QTime | None = None
-                    curr_time = slot.start
-                    while curr_time < slot.end:
-                        assigns_at_time = 0
-                        for assignment_id in task_assigns.get(task_id, []):
-                            assignment = daily_schedule.assignment_manager.get(assignment_id)
-                            if assignment.timespan.contains(curr_time):
-                                assigns_at_time += 1
-
-                        if assigns_at_time < slot.min_people:
-                            if curr_span_start is None:
-                                curr_span_start = curr_time
-                        else:
-                            if curr_span_start is not None:
-                                understaffed_timespans.append(Timespan(curr_span_start, curr_time))
-                                curr_span_start = None
-
-                        curr_time = curr_time.addSecs(60 * 5)
-
-                    if curr_span_start is not None:
-                        understaffed_timespans.append(Timespan(curr_span_start, curr_time))
-
-                    for span in understaffed_timespans:
-                        warnings.append(
-                            ScheduleWarning(
-                                warning_type=WarningType.SLOT_UNDERSTAFFED,
-                                message=f"Aufgabe \"{task.name}\" am {weekday.value} ist von {span.start.toString('HH:mm')} Uhr bis {span.end.toString('HH:mm')} Uhr unterbesetzt.",
-                            )
-                        )
-
-            for employee_id, employee in self.employee_manager.all():
-                if employee_id not in employee_assigns:
-                    continue
-
-                assignments = list(daily_schedule.assignment_manager.get(id) for id in employee_assigns[employee_id])
-                assignments.sort(key=lambda assign: assign.timespan.start)
-
-                runs: list[Timespan] = []
-                breaks: list[Timespan] = []
-
-                curr_run_start = assignments[0].timespan.start
-                curr_run_end = assignments[0].timespan.end
-
-                for assignment in assignments[1:]:
-                    if assignment.timespan.start < curr_run_end:
-                        warnings.append(
-                            ScheduleWarning(
-                                warning_type=WarningType.EMPLOYEE_DUAL_ASSIGNED,
-                                message=f"Mitarbeiter \"{employee.name}\" hat von {assignment.timespan.start.toString('HH:mm')} Uhr bis {curr_run_end.toString('HH:mm')} Uhr zwei Aufgaben gleichzeitig zugewiesen.",
-                            )
-                        )
-                    elif assignment.timespan.start > curr_run_end:
-                        runs.append(Timespan(curr_run_start, curr_run_end))
-                        breaks.append(Timespan(curr_run_end, assignment.timespan.start))
-                        curr_run_start = assignment.timespan.start
-                    curr_run_end = assignment.timespan.end
-
-                runs.append(Timespan(curr_run_start, curr_run_end))
-
-                for run in runs:
-                    if run.total_minutes() > 6 * 60:
-                        warnings.append(
-                            ScheduleWarning(
-                                warning_type=WarningType.NO_BREAK,
-                                message=f"Mitarbeiter \"{employee.name}\" arbeitet am {weekday.value} von {run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr ohne Pause.",
-                            )
-                        )
-
-                    if run.total_minutes() <= 60:
-                        warnings.append(
-                            ScheduleWarning(
-                                warning_type=WarningType.SHORT_WORKTIME,
-                                message=f"Mitarbeiter \"{employee.name}\" hat am {weekday.value} einen kurzen Arbeitsabschnitt von {run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr.",
-                            )
-                        )
-
-                if len(breaks) > 1:
+            for break_span in breaks:
+                if break_span.total_minutes() > LONG_BREAK_MINUTES:
                     warnings.append(
                         ScheduleWarning(
-                            warning_type=WarningType.MULTIPLE_BREAKS,
-                            message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} {len(breaks)} Pausen.',
+                            warning_type=WarningType.LONG_BREAK,
+                            message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} eine Pause mit einer '
+                            f"Dauer von {break_span.total_minutes()} Minuten.",
                         )
                     )
 
-                for break_span in breaks:
-                    if break_span.total_minutes() > 30:
-                        warnings.append(
-                            ScheduleWarning(
-                                warning_type=WarningType.MULTIPLE_BREAKS,
-                                message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} eine Pause mit einer Dauer von {break_span.total_minutes()} Minuten.',
-                            )
-                        )
+        return warnings
+
+    def compute_warnings(self) -> list[ScheduleWarning]:
+        warnings = self._employee_hours_warnings()
+
+        for weekday, daily_schedule in self.daily_schedules.items():
+            warnings.extend(self._understaffing_warnings(weekday, daily_schedule))
+            warnings.extend(self._employee_day_warnings(weekday, daily_schedule))
 
         return warnings

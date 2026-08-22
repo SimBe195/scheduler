@@ -1,13 +1,31 @@
+from dataclasses import dataclass, field
 from typing import Any
+
 from PySide6.QtCore import QTime
 from PySide6.QtGui import QColor
 
-from src.assignment import Assignment
-from src.employee import Employee
-from src.schedule_model import DailySchedule, ScheduleModel
-from src.task import Task
-from src.timespan import GroupTimespan, Timespan
-from src.types import Weekday
+from ..assignment import Assignment
+from ..employee import Employee
+from ..manager import Manager
+from ..schedule_model import AssignmentFailedException, DailySchedule, ScheduleModel
+from ..task import Task
+from ..timespan import GroupTimespan, Timespan
+from ..types import Weekday
+
+
+class ScheduleFileError(Exception):
+    """The file is readable JSON but not a schedule."""
+
+
+@dataclass
+class LoadReport:
+    """What a load had to throw away, so the caller can say so out loud."""
+
+    rejected_assignments: list[str] = field(default_factory=list)
+
+    @property
+    def has_losses(self) -> bool:
+        return bool(self.rejected_assignments)
 
 
 def _time_to_str(time: QTime) -> str:
@@ -15,8 +33,11 @@ def _time_to_str(time: QTime) -> str:
 
 
 def _str_to_time(time_str: str) -> QTime:
-    h, m = time_str.split(":")
-    return QTime(int(h), int(m))
+    hours, minutes = time_str.split(":")
+    time = QTime(int(hours), int(minutes))
+    if not time.isValid():
+        raise ScheduleFileError(f"Ungültige Zeitangabe: {time_str!r}")
+    return time
 
 
 def timespan_to_dict(span: Timespan) -> dict[str, str]:
@@ -102,14 +123,25 @@ def daily_schedule_to_dict(daily_schedule: DailySchedule) -> dict[str, Any]:
     }
 
 
-def dict_to_daily_schedule(data: dict[str, Any], daily_schedule: DailySchedule) -> None:
+def dict_to_daily_schedule(
+    data: dict[str, Any],
+    daily_schedule: DailySchedule,
+    weekday: Weekday,
+    employee_manager: Manager[Employee] | None = None,
+    report: LoadReport | None = None,
+) -> None:
     daily_schedule.clear()
+
     for task_id, task_data in data["tasks"]:
         daily_schedule.task_manager.set(int(task_id), dict_to_task(task_data))
+
     for assignment_id, assignment_data in data["assignments"]:
         assignment = dict_to_assignment(assignment_data)
-        if daily_schedule.assignment_fits_a_slot(assignment):
-            daily_schedule.assignment_manager.set(int(assignment_id), assignment)
+        try:
+            daily_schedule.restore_assignment(int(assignment_id), assignment, employee_manager=employee_manager)
+        except AssignmentFailedException as error:
+            if report is not None:
+                report.rejected_assignments.append(f"{weekday.value}: {error}")
 
 
 def schedule_model_to_dict(schedule_model: ScheduleModel) -> dict[str, Any]:
@@ -122,12 +154,56 @@ def schedule_model_to_dict(schedule_model: ScheduleModel) -> dict[str, Any]:
     }
 
 
-def dict_to_schedule_model(data: dict[str, Any], schedule_model: ScheduleModel) -> None:
-    schedule_model.clear()
-    for employee_id, employee_data in data["employees"]:
-        schedule_model.employee_manager.set(int(employee_id), dict_to_employee(employee_data))
-    for weekday_value, daily_schedule_data in data["days"].items():
-        for weekday in Weekday:
-            if weekday.value == weekday_value:
-                dict_to_daily_schedule(daily_schedule_data, schedule_model.daily_schedules[weekday])
-                break
+def dict_to_schedule_model(data: dict[str, Any], schedule_model: ScheduleModel) -> LoadReport:
+    """Populate ``schedule_model`` from ``data``.
+
+    Raises ScheduleFileError if the data is not a schedule. Callers that must
+    not lose the current schedule on a bad file should use
+    :func:`load_schedule_model` instead, which builds a throwaway model first.
+    """
+    if not isinstance(data, dict):
+        raise ScheduleFileError("Die Datei enthält keinen Zeitplan.")
+
+    report = LoadReport()
+
+    try:
+        employees = data["employees"]
+        days = data["days"]
+    except (KeyError, TypeError) as error:
+        raise ScheduleFileError(f"Die Datei enthält keinen Zeitplan (fehlender Eintrag {error}).") from error
+
+    by_value = {weekday.value: weekday for weekday in Weekday}
+
+    try:
+        schedule_model.clear()
+        for employee_id, employee_data in employees:
+            schedule_model.employee_manager.set(int(employee_id), dict_to_employee(employee_data))
+
+        for weekday_value, daily_schedule_data in days.items():
+            weekday = by_value.get(weekday_value)
+            if weekday is None:
+                continue
+            dict_to_daily_schedule(
+                daily_schedule_data,
+                schedule_model.daily_schedules[weekday],
+                weekday=weekday,
+                employee_manager=schedule_model.employee_manager,
+                report=report,
+            )
+    except ScheduleFileError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ScheduleFileError(f"Die Datei ist beschädigt oder hat ein unbekanntes Format: {error}") from error
+
+    return report
+
+
+def load_schedule_model(data: dict[str, Any]) -> tuple[ScheduleModel, LoadReport]:
+    """Build a new model from ``data``, leaving any existing model untouched.
+
+    Nothing is mutated unless the whole file parses, so a broken file can never
+    destroy the schedule the user already has open.
+    """
+    schedule_model = ScheduleModel()
+    report = dict_to_schedule_model(data, schedule_model)
+    return schedule_model, report

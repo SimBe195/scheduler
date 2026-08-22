@@ -1,10 +1,7 @@
-from typing import Generic, TypeVar
 from .types import ID
 
-T = TypeVar("T")
 
-
-class Manager(Generic[T]):
+class Manager[T]:
     def __init__(self) -> None:
         self._managed_objects: dict[ID, T] = {}
         self._order: list[ID] = []

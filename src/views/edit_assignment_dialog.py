@@ -11,8 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.timespan import Timespan
-
+from ..timespan import Timespan
 from .time_edit_widget import TimeEditWidget
 
 
@@ -35,7 +34,10 @@ class EditAssignmentDialog(QDialog):
         form_layout = QFormLayout()
         form_layout.addRow(QLabel("Mitarbeiter:"), QLabel(employee_name))
         form_layout.addRow(QLabel("Aufgabe:"), QLabel(task_name))
-        form_layout.addRow(QLabel("Slot:"), QLabel(f"{slot.start.toString('HH:mm')} - {slot.end.toString('HH:mm')}"))
+        form_layout.addRow(
+            QLabel("Slot:"),
+            QLabel(f"{slot.start.toString('HH:mm')} - {slot.end.toString('HH:mm')}"),
+        )
 
         self._start_edit = TimeEditWidget()
         self._start_edit.setTime(start)
@@ -54,12 +56,16 @@ class EditAssignmentDialog(QDialog):
         self._note_edit.setPlaceholderText("Notiz hinzufügen")
         form_layout.addRow(QLabel("Notiz:"), self._note_edit)
 
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form_layout.setLabelAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
 
         main_layout.addLayout(form_layout)
         main_layout.addStretch(1)
 
-        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
         self.button_box.accepted.connect(self._on_accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
@@ -68,7 +74,11 @@ class EditAssignmentDialog(QDialog):
 
     def _on_accept(self) -> None:
         if self._start_edit.time() >= self._end_edit.time():
-            QMessageBox.warning(self, "Ungültige Zeiteingabe", "Die Startzeit muss vor der Endzeit liegen")
+            QMessageBox.warning(
+                self,
+                "Ungültige Zeiteingabe",
+                "Die Startzeit muss vor der Endzeit liegen",
+            )
             return
         self.accept()
 

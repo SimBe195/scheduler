@@ -13,13 +13,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.employee import Employee
+from ..employee import Employee
 
 
 class NewEmployeeDialog(QDialog):
-    def __init__(self, employee: Employee | None = None, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, employee: Employee | None = None, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Mitarbeiter bearbeiten" if employee else "Neuer Mitarbeiter")
+        self.setWindowTitle(
+            "Mitarbeiter bearbeiten" if employee else "Neuer Mitarbeiter"
+        )
 
         main_layout = QVBoxLayout(self)
 
@@ -32,7 +36,9 @@ class NewEmployeeDialog(QDialog):
         form_layout.addRow(QLabel("Name:"), self._name_input)
 
         time_layout = QHBoxLayout()
-        time_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        time_layout.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
 
         self._hours_input = QSpinBox()
         self._hours_input.setRange(1, 45)
@@ -63,12 +69,16 @@ class NewEmployeeDialog(QDialog):
         self._color = employee.color if employee else QColor("red")
         self._apply_button_color()
 
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form_layout.setLabelAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
 
         main_layout.addLayout(form_layout)
         main_layout.addStretch(1)
 
-        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)

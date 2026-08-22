@@ -1,12 +1,22 @@
 from PySide6.QtGui import Qt
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-from src.task import Task
-from src.types import ID
+from ..task import Task
+from ..types import ID
 
 
 class TaskPickerDialog(QDialog):
-    def __init__(self, tasks: list[tuple[ID, Task]], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, tasks: list[tuple[ID, Task]], parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Aufgabe auswählen")
 
@@ -22,7 +32,9 @@ class TaskPickerDialog(QDialog):
         self._task_list.itemDoubleClicked.connect(self.accept)
         layout.addWidget(self._task_list)
 
-        button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
 

@@ -8,20 +8,21 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from src.task import Task
-from src.timespan import GroupTimespan
+from ..task import Task
+from ..timespan import GroupTimespan
 from .new_timeslot_dialog import NewTimeslotDialog
 
 
 class TaskEntryDialog(QDialog):
     def __init__(self, task: Task | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Neue Aufgabe")
+        self.setWindowTitle("Aufgabe bearbeiten" if task is not None else "Neue Aufgabe")
 
         main_layout = QVBoxLayout(self)
 
@@ -34,7 +35,9 @@ class TaskEntryDialog(QDialog):
 
         form_layout.addRow(QLabel("Bezeichnung:"), self._name_input)
 
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form_layout.setLabelAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         main_layout.addLayout(form_layout)
 
         main_layout.addStretch(1)
@@ -61,7 +64,9 @@ class TaskEntryDialog(QDialog):
 
         self._edit_slot_button = QPushButton("Slot bearbeiten...")
         self._edit_slot_button.setEnabled(False)
-        self._edit_slot_button.clicked.connect(lambda: self.on_edit_slot(self._timeslot_list.currentItem()))
+        self._edit_slot_button.clicked.connect(
+            lambda: self.on_edit_slot(self._timeslot_list.currentItem())
+        )
         slot_buttons_layout.addWidget(self._edit_slot_button)
 
         self._remove_slot_button = QPushButton("Slot entfernen")
@@ -70,23 +75,32 @@ class TaskEntryDialog(QDialog):
         slot_buttons_layout.addWidget(self._remove_slot_button)
 
         self._timeslot_list.itemSelectionChanged.connect(
-            lambda: self._edit_slot_button.setEnabled(len(self._timeslot_list.selectedItems()) > 0)
+            lambda: self._edit_slot_button.setEnabled(
+                len(self._timeslot_list.selectedItems()) > 0
+            )
         )
         self._timeslot_list.itemSelectionChanged.connect(
-            lambda: self._remove_slot_button.setEnabled(len(self._timeslot_list.selectedItems()) > 0)
+            lambda: self._remove_slot_button.setEnabled(
+                len(self._timeslot_list.selectedItems()) > 0
+            )
         )
 
         main_layout.addStretch(1)
 
-        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        self.button_box.accepted.connect(self.accept)
+        self.button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.button_box.accepted.connect(self._on_accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
 
         self.adjustSize()
 
     def _slot_key(self, slot: GroupTimespan) -> tuple[int, int]:
-        return slot.start.hour() * 60 + slot.start.minute(), slot.end.hour() * 60 + slot.end.minute()
+        return (
+            slot.start.hour() * 60 + slot.start.minute(),
+            slot.end.hour() * 60 + slot.end.minute(),
+        )
 
     def _slot_at_index(self, index: int) -> GroupTimespan:
         return self._timeslot_list.item(index).data(Qt.ItemDataRole.UserRole)
@@ -138,7 +152,9 @@ class TaskEntryDialog(QDialog):
         row = self._timeslot_list.row(item)
         slot = self._slot_at_index(row)
 
-        dialog = NewTimeslotDialog(slot=slot, other_slots=self._collect_slots(exclude_idx=row))
+        dialog = NewTimeslotDialog(
+            slot=slot, other_slots=self._collect_slots(exclude_idx=row)
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         new_slot = dialog.get_timeslot()
@@ -146,10 +162,25 @@ class TaskEntryDialog(QDialog):
         self._timeslot_list.takeItem(row)
         self._insert_slot_sorted(new_slot)
 
+    def _on_accept(self) -> None:
+        if not self._task_name():
+            QMessageBox.warning(self, "Bezeichnung fehlt", "Bitte eine Bezeichnung für die Aufgabe angeben.")
+            return
+        if self._timeslot_list.count() == 0:
+            # A task with no slots has nothing to assign to, and the schedule
+            # grid cannot place a drag on it.
+            QMessageBox.warning(self, "Kein Zeitslot", "Bitte mindestens einen Zeitslot anlegen.")
+            return
+        self.accept()
+
+    def _task_name(self) -> str:
+        return " ".join(self._name_input.text().strip().split())
+
     def get_task(self) -> Task:
         return Task(
-            name=" ".join(self._name_input.text().strip().split()),
+            name=self._task_name(),
             slots=[
-                self._timeslot_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self._timeslot_list.count())
+                self._timeslot_list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self._timeslot_list.count())
             ],
         )

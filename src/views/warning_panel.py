@@ -8,11 +8,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.warnings import SEVERITY_MAP, ScheduleWarning, Severity
+from ..warnings import SEVERITY_MAP, ScheduleWarning, Severity
 
 
 class WarningPanel(QWidget):
-
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
 
@@ -23,10 +22,14 @@ class WarningPanel(QWidget):
         self._layout.addWidget(self._label)
 
         self._warning_list = QListWidget()
-        sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        sizePolicy1 = QSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum
+        )
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
-        sizePolicy1.setHeightForWidth(self._warning_list.sizePolicy().hasHeightForWidth())
+        sizePolicy1.setHeightForWidth(
+            self._warning_list.sizePolicy().hasHeightForWidth()
+        )
         self._warning_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self._warning_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._warning_list.setSizePolicy(sizePolicy1)

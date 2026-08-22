@@ -1,5 +1,6 @@
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -8,18 +9,19 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QVBoxLayout,
     QWidget,
-    QCheckBox,
 )
 
-from src.colors import legible_text_color
-from src.employee import Employee
-from src.types import ID
+from ..colors import legible_text_color
+from ..employee import Employee
+from ..types import ID
 
 
 class EmployeeExportDialog(QDialog):
     _settings_key = "employee_export/selected_ids"
 
-    def __init__(self, employees: list[tuple[ID, Employee]], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, employees: list[tuple[ID, Employee]], parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
 
         self.setWindowTitle("Mitarbeiter auswählen")
@@ -27,7 +29,9 @@ class EmployeeExportDialog(QDialog):
         layout = QVBoxLayout()
         self.setLayout(layout)
 
-        layout.addWidget(QLabel("Für welche Mitarbeiter sollen Übersichten exportiert werden?"))
+        layout.addWidget(
+            QLabel("Für welche Mitarbeiter sollen Übersichten exportiert werden?")
+        )
 
         self._checkboxes: list[tuple[ID, QCheckBox]] = []
 
@@ -40,8 +44,10 @@ class EmployeeExportDialog(QDialog):
         list_layout = QVBoxLayout()
         list_container.setLayout(list_layout)
 
-        settings = QSettings("Zeitplaner", "Zeitplan Manager")
-        saved_ids = set(int(id_str) for id_str in settings.value(self._settings_key, [], list))  # type: ignore
+        # Ids that no longer match an employee are dropped; if that leaves
+        # nothing, fall back to selecting everyone rather than opening the
+        # dialog with an empty selection and a disabled OK button.
+        saved_ids = self._load_saved_ids() & {employee_id for employee_id, _ in employees}
 
         for employee_id, employee in employees:
             checkbox = QCheckBox(employee.name)
@@ -74,7 +80,9 @@ class EmployeeExportDialog(QDialog):
         select_all_button.clicked.connect(lambda: self._set_all(True))
         select_none_button.clicked.connect(lambda: self._set_all(False))
 
-        button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
         self._ok_button = button_box.button(QDialogButtonBox.StandardButton.Ok)
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
@@ -94,10 +102,37 @@ class EmployeeExportDialog(QDialog):
             return
         self._ok_button.setEnabled(bool(self.selected_employee_ids()))
 
+    @classmethod
+    def _settings(cls) -> QSettings:
+        return QSettings("Zeitplaner", "Zeitplan Manager")
+
+    @classmethod
+    def _load_saved_ids(cls) -> set[ID]:
+        """The previously exported selection, if it is still readable.
+
+        QSettings returns whatever the backend happens to hold, which may be
+        missing, a bare string or nonsense left by an older version, so every
+        entry is checked rather than trusted.
+        """
+        raw = cls._settings().value(cls._settings_key, [], list)
+        if not isinstance(raw, list):
+            return set()
+
+        saved_ids: set[ID] = set()
+        for entry in raw:
+            try:
+                saved_ids.add(int(entry))
+            except (TypeError, ValueError):
+                continue
+        return saved_ids
+
     def accept(self) -> None:
-        settings = QSettings("Zeitplaner", "Zeitplan Manager")
-        settings.setValue(self._settings_key, [str(id) for id in self.selected_employee_ids()])
+        self._settings().setValue(self._settings_key, [str(id) for id in self.selected_employee_ids()])
         super().accept()
 
     def selected_employee_ids(self) -> list[ID]:
-        return [employee_id for employee_id, checkbox in self._checkboxes if checkbox.isChecked()]
+        return [
+            employee_id
+            for employee_id, checkbox in self._checkboxes
+            if checkbox.isChecked()
+        ]

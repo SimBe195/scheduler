@@ -14,12 +14,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.colors import legible_text_color
-from src.employee import Employee
-from src.types import ID
+from ..colors import legible_text_color
+from ..employee import Employee
+from ..types import ID
+from .confirm_dialog import confirm
 from .employee_item_widget import EmployeeItemWidget
 from .new_employee_dialog import NewEmployeeDialog
-from .confirm_dialog import confirm
 
 
 class EmployeePanel(QWidget):
@@ -73,10 +73,14 @@ class EmployeePanel(QWidget):
         self._header_layout.addWidget(self._remove_button)
 
         self._employee_list = QListWidget()
-        sizePolicy = QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Expanding)
+        sizePolicy = QSizePolicy(
+            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Expanding
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
-        sizePolicy.setHeightForWidth(self._employee_list.sizePolicy().hasHeightForWidth())
+        sizePolicy.setHeightForWidth(
+            self._employee_list.sizePolicy().hasHeightForWidth()
+        )
         self._employee_list.setSizePolicy(sizePolicy)
         self._employee_list.setMinimumWidth(250)
         self._employee_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -86,7 +90,9 @@ class EmployeePanel(QWidget):
         self._employee_list.setDragDropMode(QListWidget.DragDropMode.InternalMove)
         self._employee_list.currentItemChanged.connect(self._on_selection_changed)
         self._employee_list.itemDoubleClicked.connect(self._on_item_double_clicked)
-        self._employee_list.customContextMenuRequested.connect(self._on_list_context_menu)
+        self._employee_list.customContextMenuRequested.connect(
+            self._on_list_context_menu
+        )
         self._employee_list.model().rowsMoved.connect(self._on_rows_moved)
 
         self._layout.addWidget(self._employee_list)
@@ -96,7 +102,9 @@ class EmployeePanel(QWidget):
 
     def set_employees(self, employees: list[tuple[ID, Employee, int]]) -> None:
         current_id_item = self._employee_list.currentItem()
-        current_id = current_id_item.data(Qt.ItemDataRole.UserRole) if current_id_item else None
+        current_id = (
+            current_id_item.data(Qt.ItemDataRole.UserRole) if current_id_item else None
+        )
 
         self._suppress_reorder_signal = True
         self._employee_list.clear()
@@ -128,10 +136,15 @@ class EmployeePanel(QWidget):
     def _on_rows_moved(self, *_) -> None:
         if self._suppress_reorder_signal:
             return
-        order = [self._employee_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self._employee_list.count())]
+        order = [
+            self._employee_list.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(self._employee_list.count())
+        ]
         self.employees_reordered.emit(order)
 
-    def _on_selection_changed(self, current: QListWidgetItem | None, _: QListWidgetItem) -> None:
+    def _on_selection_changed(
+        self, current: QListWidgetItem | None, _: QListWidgetItem
+    ) -> None:
         self._edit_button.setEnabled(current is not None)
         self._remove_button.setEnabled(current is not None)
 
@@ -179,7 +192,9 @@ class EmployeePanel(QWidget):
     def _on_show_overview(self) -> None:
         current_item = self._employee_list.currentItem()
         if current_item is not None:
-            self.show_employee_overview.emit(current_item.data(Qt.ItemDataRole.UserRole))
+            self.show_employee_overview.emit(
+                current_item.data(Qt.ItemDataRole.UserRole)
+            )
 
     def _on_item_double_clicked(self, item: QListWidgetItem | None) -> None:
         if not item:

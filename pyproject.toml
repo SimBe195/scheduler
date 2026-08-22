@@ -1,18 +1,19 @@
 [project]
 name = "scheduler"
 version = "0.1.0"
-description = "Add your description here"
+description = "Wochenplaner / duty roster manager"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "pathlib>=1.0.1",
-    "pulp>=3.3.0",
-    "pyinstaller>=6.16.0",
-    "pyside6>=6.9.3",
+  "pulp>=3.3.0",
+  "pyside6>=6.9.3",
 ]
 
-[tool.black]
-line-length = 120
+[dependency-groups]
+dev = [
+  "pyinstaller>=6.16.0",
+  "pytest>=8.0.0",
+]
 
 [tool.basedpyright]
 typeCheckingMode = "all"
@@ -21,5 +22,14 @@ reportUnknownMemberType = false
 reportAny = false
 reportUnusedCallResult = false
 
+[tool.black]
+line-length = 120
+
+[tool.ruff]
+line-length = 120
+
 [tool.ruff.lint]
 ignore = ["F722", "F821"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
