@@ -284,6 +284,31 @@ class ScheduleModel:
     def remove_assignment(self, weekday: Weekday, assignment_id: ID) -> None:
         self.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
 
+    def can_replace_assignment(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> bool:
+        """Whether replace_assignment would succeed, without doing it.
+
+        Lets the schedule widget colour a drag preview while it is still being
+        dragged, using the same rules that the commit will be checked against.
+        """
+        try:
+            self.get_daily_schedule(weekday=weekday).validate_assignment(
+                assignment,
+                employee_manager=self.employee_manager,
+                ignore_ids=frozenset({assignment_id}),
+            )
+        except AssignmentFailedException:
+            return False
+        return True
+
+    def set_assignment_order(self, weekday: Weekday, order: list[ID]) -> None:
+        """Reorder the day's assignments.
+
+        The schedule grid packs overlapping assignments into rows in this
+        order, so it is what "which bar sits on top" means. It is persisted
+        with the file like the task and employee order.
+        """
+        self.get_daily_schedule(weekday=weekday).assignment_manager.set_order(order)
+
     def set_employee_order(self, order: list[ID]) -> None:
         self.employee_manager.set_order(order)
 

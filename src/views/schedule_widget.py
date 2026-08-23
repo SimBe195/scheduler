@@ -1,4 +1,6 @@
-from typing import override
+from collections.abc import Callable
+from enum import Enum, auto
+from typing import ClassVar, override
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTime, Signal
 from PySide6.QtGui import (
@@ -13,20 +15,38 @@ from PySide6.QtGui import (
     QPalette,
     QResizeEvent,
 )
-from PySide6.QtWidgets import QDialog, QMenu, QScrollArea, QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QMenu, QScrollArea, QSizePolicy, QWidget
 
 from ..assignment import Assignment
 from ..colors import legible_text_color
 from ..employee import Employee
 from ..painting import draw_note_label, rect_for_timespan
 from ..task import Task
-from ..timespan import STEP_MINUTES, GroupTimespan, Timespan, snap_to_step
+from ..timespan import STEP_MINUTES, GroupTimespan, Timespan, minutes_of_day, snap_to_step
 from ..types import ID
 from .edit_assignment_dialog import EditAssignmentDialog
 
 TIME_START = QTime(7, 30)
 TIME_END = QTime(17, 0)
 TIME_INTERVAL_MINUTES = 30
+
+# How close to a bar's edge the pointer has to be to grab it for resizing.
+EDGE_GRAB_PX = 6
+# A bar narrower than this is all edge, so it can only be resized, never moved.
+MIN_WIDTH_FOR_MOVE_PX = 3 * EDGE_GRAB_PX
+INVALID_PREVIEW_COLOR = QColor(200, 40, 40)
+DRAG_LABEL_PADDING = 4
+# Above and to the right of the pointer, clear of the cursor glyph.
+DRAG_LABEL_OFFSET = QPoint(14, -28)
+
+
+class DragMode(Enum):
+    NONE = auto()
+    CREATE = auto()          # drag on empty grid: paint a new assignment
+    MOVE = auto()            # drag a bar: shift it in time and/or restack it
+    RESIZE_START = auto()    # drag a bar's left edge
+    RESIZE_END = auto()      # drag a bar's right edge
+    REORDER_TASK = auto()    # drag a task label: reorder the task rows
 
 
 class ScheduleWidget(QWidget):
@@ -37,6 +57,7 @@ class ScheduleWidget(QWidget):
     assignment_edited = Signal(ID, Assignment)
     assignment_deleted = Signal(ID)
     tasks_reordered = Signal(list)
+    assignments_reordered = Signal(list)
 
     def __init__(
         self,
@@ -45,6 +66,9 @@ class ScheduleWidget(QWidget):
         super().__init__(parent)
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        # Without this, mouseMoveEvent only arrives while a button is held, so
+        # the cursor could not change until after a click.
+        self.setMouseTracking(True)
 
         self._font = QFont()
         self._font_metrics = QFontMetrics(self._font)
@@ -64,20 +88,39 @@ class ScheduleWidget(QWidget):
         self._task_id_to_mid_rows: dict[ID, list[int]] = {}
         self._task_id_to_total_rows: dict[ID, int] = {}
 
+        self._assignment_order: list[ID] = []
         self._assignment_regions: dict[ID, QRectF] = {}
+        self._assignment_rows: dict[ID, int] = {}
 
         self._current_employee_id = -1
 
-        self._is_dragging = False
+        # A drag is in exactly one mode at a time; every mode's state is reset
+        # together by _end_drag().
+        self._drag_mode = DragMode.NONE
         self._drag_start_pos = QPoint(0, 0)
         self._drag_row: int = 0
         self._drag_task_id: ID = 0
         self._ghost_rect: QRectF | None = None
 
-        self._is_reordering = False
+        # MOVE / RESIZE_*
+        self._drag_assignment_id: ID = -1
+        self._drag_origin_timespan: Timespan | None = None
+        self._drag_preview_timespan: Timespan | None = None
+        self._drag_preview_row: int = 0
+        self._drag_preview_valid = True
+        self._drag_swap_with_id: ID | None = None
+        self._drag_passed_threshold = False
+        self._drag_current_pos = QPoint(0, 0)
+        self._applied_cursor: Qt.CursorShape | None = None
+
+        # REORDER_TASK
         self._reorder_task_id: ID = 0
         self._reorder_insert_index: int | None = None
         self._reorder_indicator_y: float | None = None
+
+        # Set by the owner so a drag preview can be checked against the same
+        # rules the commit will face, without this widget knowing them.
+        self._can_place: Callable[[ID, Assignment], bool] | None = None
 
         self._scroll_area: QScrollArea | None = None
         self._auto_scroll_margin = 20
@@ -109,14 +152,10 @@ class ScheduleWidget(QWidget):
         self.draw_headers_and_grid(painter)
         self.draw_assignments(painter)
 
-        if self._ghost_rect and self._current_employee_id != -1:
-            painter.save()
-            color = QColor(self._employees[self._current_employee_id].color)
-            color.setAlpha(150)
-            painter.fillRect(self._ghost_rect, color)
-            painter.restore()
+        self._draw_drag_preview(painter)
+        self._draw_drag_label(painter)
 
-        if self._is_reordering and self._reorder_indicator_y is not None:
+        if self._drag_mode is DragMode.REORDER_TASK and self._reorder_indicator_y is not None:
             painter.save()
             pen = painter.pen()
             pen.setWidth(3)
@@ -128,154 +167,191 @@ class ScheduleWidget(QWidget):
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and event.pos().x() < self.row_label_width
-        ):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+
+        pos = event.position().toPoint()
+        self._drag_start_pos = pos
+        self._drag_current_pos = pos
+        self._drag_passed_threshold = False
+
+        # Task label column: reorder task rows.
+        if pos.x() < self.row_label_width:
             if not self._row_task_ids:
                 return
-            row = int(event.pos().y() / self.row_height)
+            row = int(pos.y() / self.row_height)
             if row < len(self._row_task_ids):
-                self._is_reordering = True
-                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self._drag_mode = DragMode.REORDER_TASK
+                self._apply_cursor(pos)
                 self._reorder_task_id = self._row_task_ids[row]
                 self._reorder_insert_index = None
                 self._reorder_indicator_y = None
                 event.accept()
-                return
+            return
 
+        # On an existing bar: move or resize it. This does not need a selected
+        # employee, because the assignment already has one.
+        mode_and_id = self._drag_mode_at_point(pos)
+        if mode_and_id is not None:
+            mode, assignment_id = mode_and_id
+            self._drag_mode = mode
+            self._drag_assignment_id = assignment_id
+            self._drag_origin_timespan = self._assignments[assignment_id].timespan
+            self._drag_preview_timespan = None
+            self._drag_preview_row = self._assignment_rows.get(assignment_id, 0)
+            self._drag_swap_with_id = None
+            self._drag_preview_valid = True
+            self._apply_cursor(pos)
+            event.accept()
+            return
+
+        # Empty grid: paint a new assignment for the selected employee.
         if self._current_employee_id == -1:
             return
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and event.pos().x() >= self.row_label_width
-        ):
-            row = int(event.pos().y() / self.row_height)
-            if row < len(self._row_task_ids):
-                self._is_dragging = True
-                self._drag_start_pos = event.pos()
-                self._drag_row = row
-                self._drag_task_id = self._row_task_ids[row]
-                event.accept()
+        row = int(pos.y() / self.row_height)
+        if row < len(self._row_task_ids):
+            self._drag_mode = DragMode.CREATE
+            self._drag_row = row
+            self._drag_task_id = self._row_task_ids[row]
+            self._apply_cursor(pos)
+            event.accept()
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if not self._is_reordering and not self._is_dragging:
-            if event.pos().x() < self.row_label_width and self._row_task_ids:
-                self.setCursor(Qt.CursorShape.OpenHandCursor)
-            else:
-                self.unsetCursor()
+        pos = event.position().toPoint()
 
-        if self._is_reordering:
-            self._auto_scroll_for_reorder(event.pos())
-            if not self._row_task_ids or not self._task_order:
+        if self._drag_mode is DragMode.NONE:
+            self._apply_cursor(pos)
+            return
+
+        self._drag_current_pos = pos
+
+        if not self._drag_passed_threshold:
+            travelled = (pos - self._drag_start_pos).manhattanLength()
+            if travelled < QApplication.startDragDistance():
                 return
-            row = int(event.pos().y() / self.row_height)
-            row = max(0, min(row, len(self._row_task_ids) - 1))
-            target_task_id = self._row_task_ids[row]
-            target_index = self._task_order.index(target_task_id)
-            start_row = self._task_id_to_start_row[target_task_id]
-            total_rows = self._task_id_to_total_rows[target_task_id]
-            mid_row = start_row + (total_rows / 2)
-            insert_index = target_index if row < mid_row else target_index + 1
+            self._drag_passed_threshold = True
 
-            if insert_index <= 0:
-                indicator_y = 0
-            elif insert_index >= len(self._task_order):
-                indicator_y = self._content_height()
-            else:
-                indicator_task_id = self._task_order[insert_index]
-                indicator_y = (
-                    self._task_id_to_start_row[indicator_task_id] * self.row_height
-                )
+        if self._drag_mode is DragMode.REORDER_TASK:
+            self._update_task_reorder(pos)
+            event.accept()
+            return
 
-            self._reorder_insert_index = insert_index
-            self._reorder_indicator_y = indicator_y
+        if self._drag_mode in (DragMode.MOVE, DragMode.RESIZE_START, DragMode.RESIZE_END):
+            self._auto_scroll(pos)
+            self._update_drag_preview(pos)
             self.update()
             event.accept()
             return
 
-        if self._current_employee_id == -1:
-            return
-        if not self._is_dragging:
-            return
-
-        dragged_timespan = self._dragged_timespan(event.pos())
-        cropped_timespan = (
-            self._crop_to_task_timespan(
-                timespan=dragged_timespan,
-                task=self._tasks[self._drag_task_id],
+        if self._drag_mode is DragMode.CREATE:
+            dragged_timespan = self._dragged_timespan(pos)
+            cropped_timespan = (
+                self._crop_to_task_timespan(
+                    timespan=dragged_timespan,
+                    task=self._tasks[self._drag_task_id],
+                )
+                if dragged_timespan is not None
+                else None
             )
-            if dragged_timespan is not None
-            else None
-        )
 
-        if cropped_timespan:
-            self._ghost_rect = self._get_rect_for_timespan(
-                start_row=self._drag_row, timespan=cropped_timespan
-            )
+            self._drag_preview_timespan = cropped_timespan
+            if cropped_timespan:
+                self._ghost_rect = self._get_rect_for_timespan(start_row=self._drag_row, timespan=cropped_timespan)
+            else:
+                self._ghost_rect = None
+
+            self.update()
+            event.accept()
+
+    def _update_task_reorder(self, pos: QPoint) -> None:
+        self._auto_scroll(pos)
+        if not self._row_task_ids or not self._task_order:
+            return
+        row = int(pos.y() / self.row_height)
+        row = max(0, min(row, len(self._row_task_ids) - 1))
+        target_task_id = self._row_task_ids[row]
+        target_index = self._task_order.index(target_task_id)
+        start_row = self._task_id_to_start_row[target_task_id]
+        total_rows = self._task_id_to_total_rows[target_task_id]
+        mid_row = start_row + (total_rows / 2)
+        insert_index = target_index if row < mid_row else target_index + 1
+
+        if insert_index <= 0:
+            indicator_y = 0
+        elif insert_index >= len(self._task_order):
+            indicator_y = self._content_height()
         else:
-            self._ghost_rect = None
+            indicator_task_id = self._task_order[insert_index]
+            indicator_y = self._task_id_to_start_row[indicator_task_id] * self.row_height
 
+        self._reorder_insert_index = insert_index
+        self._reorder_indicator_y = indicator_y
         self.update()
-        event.accept()
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if self._is_reordering:
-            if self._task_order and self._reorder_insert_index is not None:
-                current_index = self._task_order.index(self._reorder_task_id)
-                insert_index = self._reorder_insert_index
-                if insert_index > current_index:
-                    insert_index -= 1
-                if insert_index != current_index:
-                    task_id = self._task_order.pop(current_index)
-                    self._task_order.insert(insert_index, task_id)
-                    self._update_geometry()
-                    self.update()
-                    self.tasks_reordered.emit(self._task_order.copy())
-
-            self._is_reordering = False
-            self._reorder_task_id = 0
-            self._reorder_insert_index = None
-            self._reorder_indicator_y = None
-            self.unsetCursor()
-            self.update()
-            event.accept()
+        if event.button() != Qt.MouseButton.LeftButton:
             return
 
+        mode = self._drag_mode
+        if mode is DragMode.NONE:
+            return
+
+        if mode is DragMode.REORDER_TASK:
+            self._commit_task_reorder()
+        elif mode in (DragMode.MOVE, DragMode.RESIZE_START, DragMode.RESIZE_END):
+            self._commit_assignment_drag()
+        elif mode is DragMode.CREATE:
+            self._commit_create(event.position().toPoint())
+
+        self._end_drag()
+        self._apply_cursor(event.position().toPoint())
+        event.accept()
+
+    def _commit_task_reorder(self) -> None:
+        if not self._task_order or self._reorder_insert_index is None:
+            return
+
+        current_index = self._task_order.index(self._reorder_task_id)
+        insert_index = self._reorder_insert_index
+        if insert_index > current_index:
+            insert_index -= 1
+        if insert_index == current_index:
+            return
+
+        task_id = self._task_order.pop(current_index)
+        self._task_order.insert(insert_index, task_id)
+        self._update_geometry()
+        self.update()
+        self.tasks_reordered.emit(self._task_order.copy())
+
+    def _commit_create(self, pos: QPoint) -> None:
         if self._current_employee_id == -1:
             return
-        if not self._is_dragging:
-            return
 
-        # Whatever happens below, the drag is over. Resetting first means an
-        # early return cannot leave the widget stuck mid-drag.
-        self._is_dragging = False
-        self._ghost_rect = None
-        self.update()
-
-        dragged_timespan = self._dragged_timespan(event.pos())
+        dragged_timespan = self._dragged_timespan(pos)
         if dragged_timespan is None:
             return
 
         cropped_timespan = self._crop_to_task_timespan(
             timespan=dragged_timespan, task=self._tasks[self._drag_task_id]
         )
+        if cropped_timespan is None:
+            return
 
-        if cropped_timespan is not None:
-            self.assignment_created.emit(
-                Assignment(
-                    employee_id=self._current_employee_id,
-                    task_id=self._drag_task_id,
-                    timespan=cropped_timespan,
-                )
+        self.assignment_created.emit(
+            Assignment(
+                employee_id=self._current_employee_id,
+                task_id=self._drag_task_id,
+                timespan=cropped_timespan,
             )
+        )
 
     @override
     def leaveEvent(self, event) -> None:
-        if not self._is_reordering:
-            self.unsetCursor()
+        if self._drag_mode is DragMode.NONE:
+            self._reset_cursor()
         super().leaveEvent(event)
 
     @override
@@ -321,7 +397,7 @@ class ScheduleWidget(QWidget):
 
     @override
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        assignment_id = self._assignment_at_point(event.pos())
+        assignment_id = self._assignment_at_point(event.position().toPoint())
         if assignment_id is None:
             event.ignore()
             return
@@ -391,16 +467,250 @@ class ScheduleWidget(QWidget):
                 return slot
         return None
 
+    # ------------------------------------------------------------------
+    # Dragging an existing assignment
+    # ------------------------------------------------------------------
+
+    def _drag_mode_at_point(self, pos: QPoint) -> tuple[DragMode, ID] | None:
+        """Which gesture a press at ``pos`` starts, if it lands on a bar."""
+        assignment_id = self._assignment_at_point(pos)
+        if assignment_id is None:
+            return None
+
+        rect = self._assignment_regions[assignment_id]
+        if pos.x() - rect.left() <= EDGE_GRAB_PX:
+            return DragMode.RESIZE_START, assignment_id
+        if rect.right() - pos.x() <= EDGE_GRAB_PX:
+            return DragMode.RESIZE_END, assignment_id
+        if rect.width() < MIN_WIDTH_FOR_MOVE_PX:
+            return DragMode.RESIZE_END, assignment_id
+        return DragMode.MOVE, assignment_id
+
+    def _minutes_dragged(self, pos: QPoint) -> int:
+        """Horizontal pointer travel as whole step-minute units."""
+        day_minutes = TIME_START.secsTo(TIME_END) / 60
+        minutes = (pos.x() - self._drag_start_pos.x()) / self.grid_width * day_minutes
+        return round(minutes / STEP_MINUTES) * STEP_MINUTES
+
+    @staticmethod
+    def _shift(time: QTime, minutes: int) -> QTime:
+        """Move a time by whole minutes, clamping at the ends of the day.
+
+        QTime.addSecs wraps around midnight, which turns a long drag into a
+        time on the far side of the clock and defeats the clamps below.
+        """
+        total = max(0, min(minutes_of_day(time) + minutes, 24 * 60 - 1))
+        return QTime(total // 60, total % 60)
+
+    def _candidate_timespan(self, pos: QPoint) -> Timespan | None:
+        """The timespan the current drag would produce, clamped to its slot."""
+        origin = self._drag_origin_timespan
+        if origin is None:
+            return None
+
+        assignment = self._assignments.get(self._drag_assignment_id)
+        if assignment is None:
+            return None
+        slot = self._slot_for_timespan(self._tasks[assignment.task_id], origin)
+        if slot is None:
+            return None
+
+        delta = self._minutes_dragged(pos)
+
+        if self._drag_mode is DragMode.MOVE:
+            duration = origin.total_minutes()
+            start = self._shift(origin.start, delta)
+            # Shift as a rigid block: clamp the start so the whole bar stays
+            # inside the slot rather than letting it shrink at the boundary.
+            earliest, latest = slot.start, self._shift(slot.end, -duration)
+            start = max(earliest, min(start, latest))
+            return Timespan(start, self._shift(start, duration))
+
+        if self._drag_mode is DragMode.RESIZE_START:
+            start = self._shift(origin.start, delta)
+            start = max(slot.start, min(start, self._shift(origin.end, -STEP_MINUTES)))
+            return Timespan(start, origin.end)
+
+        if self._drag_mode is DragMode.RESIZE_END:
+            end = self._shift(origin.end, delta)
+            end = min(slot.end, max(end, self._shift(origin.start, STEP_MINUTES)))
+            return Timespan(origin.start, end)
+
+        return None
+
+    def _stack_swap_target(self, pos: QPoint, candidate: Timespan) -> tuple[int, ID | None]:
+        """The row a vertical drag points at, and the bar to swap with.
+
+        Vertical movement is confined to the dragged assignment's own task, so
+        a drag can restack a bar but never re-task it.
+        """
+        assignment = self._assignments.get(self._drag_assignment_id)
+        if assignment is None:
+            return self._drag_preview_row, None
+
+        task_id = assignment.task_id
+        start_row = self._task_id_to_start_row[task_id]
+        last_row = start_row + self._task_id_to_total_rows[task_id] - 1
+
+        row_delta = round((pos.y() - self._drag_start_pos.y()) / self.row_height)
+        target_row = self._assignment_rows.get(self._drag_assignment_id, start_row) + row_delta
+        target_row = max(start_row, min(target_row, last_row))
+
+        for other_id, other_row in self._assignment_rows.items():
+            if other_id == self._drag_assignment_id or other_row != target_row:
+                continue
+            other = self._assignments[other_id]
+            if other.task_id == task_id and other.timespan.overlaps(candidate):
+                return target_row, other_id
+
+        return target_row, None
+
+    def _update_drag_preview(self, pos: QPoint) -> None:
+        candidate = self._candidate_timespan(pos)
+        if candidate is None:
+            self._drag_preview_timespan = None
+            self._ghost_rect = None
+            return
+
+        self._drag_preview_timespan = candidate
+        self._drag_preview_row, self._drag_swap_with_id = self._stack_swap_target(pos, candidate)
+        self._drag_preview_valid = self._is_candidate_valid(candidate)
+        self._ghost_rect = self._get_rect_for_timespan(start_row=self._drag_preview_row, timespan=candidate)
+
+    def _is_candidate_valid(self, candidate: Timespan) -> bool:
+        assignment = self._assignments.get(self._drag_assignment_id)
+        if assignment is None:
+            return False
+        if self._can_place is None:
+            return True
+        return self._can_place(
+            self._drag_assignment_id,
+            Assignment(
+                employee_id=assignment.employee_id,
+                task_id=assignment.task_id,
+                timespan=candidate,
+                note=assignment.note,
+            ),
+        )
+
+    def _commit_assignment_drag(self) -> None:
+        """Apply a finished move/resize. An invalid drop is simply dropped."""
+        assignment = self._assignments.get(self._drag_assignment_id)
+        candidate = self._drag_preview_timespan
+        origin = self._drag_origin_timespan
+
+        if assignment is None or candidate is None or origin is None or not self._drag_passed_threshold:
+            return
+        if not self._drag_preview_valid:
+            return
+
+        swap_with_id = self._drag_swap_with_id
+        timespan_changed = candidate != origin
+
+        # Restack first: the edit triggers a refresh that pushes the model's
+        # order back into this widget, which would strand a later reorder.
+        if swap_with_id is not None:
+            self._swap_in_order(self._drag_assignment_id, swap_with_id)
+
+        if timespan_changed:
+            self.assignment_edited.emit(
+                self._drag_assignment_id,
+                Assignment(
+                    employee_id=assignment.employee_id,
+                    task_id=assignment.task_id,
+                    timespan=candidate,
+                    note=assignment.note,
+                ),
+            )
+
+    def _swap_in_order(self, assignment_id: ID, other_id: ID) -> None:
+        order = self._assignment_order
+        if assignment_id not in order or other_id not in order:
+            return
+        first, second = order.index(assignment_id), order.index(other_id)
+        order[first], order[second] = order[second], order[first]
+        self._update_geometry()
+        self.update()
+        self.assignments_reordered.emit(order.copy())
+
+    def _end_drag(self) -> None:
+        self._drag_mode = DragMode.NONE
+        self._drag_assignment_id = -1
+        self._drag_origin_timespan = None
+        self._drag_preview_timespan = None
+        self._drag_swap_with_id = None
+        self._drag_preview_valid = True
+        self._drag_passed_threshold = False
+        self._ghost_rect = None
+        self._reorder_task_id = 0
+        self._reorder_insert_index = None
+        self._reorder_indicator_y = None
+        self._reset_cursor()
+        self.update()
+
+    # What the pointer will do if pressed here, and what it is doing now.
+    _HOVER_CURSORS: ClassVar[dict[DragMode, Qt.CursorShape]] = {
+        DragMode.REORDER_TASK: Qt.CursorShape.OpenHandCursor,
+        DragMode.MOVE: Qt.CursorShape.SizeAllCursor,
+        DragMode.RESIZE_START: Qt.CursorShape.SizeHorCursor,
+        DragMode.RESIZE_END: Qt.CursorShape.SizeHorCursor,
+        DragMode.CREATE: Qt.CursorShape.CrossCursor,
+    }
+    _ACTIVE_CURSORS: ClassVar[dict[DragMode, Qt.CursorShape]] = {
+        **_HOVER_CURSORS,
+        # A held task label is a closed hand, matching the open hand on hover.
+        DragMode.REORDER_TASK: Qt.CursorShape.ClosedHandCursor,
+    }
+
+    def _hover_mode_at_point(self, pos: QPoint) -> DragMode:
+        """The gesture a press at ``pos`` would start."""
+        if pos.x() < self.row_label_width:
+            return DragMode.REORDER_TASK if self._row_task_ids else DragMode.NONE
+
+        mode_and_id = self._drag_mode_at_point(pos)
+        if mode_and_id is not None:
+            return mode_and_id[0]
+
+        # Empty grid inside a task row: a drag here paints a new assignment,
+        # but only once an employee is selected to paint with.
+        if self._current_employee_id == -1:
+            return DragMode.NONE
+        row = int(pos.y() / self.row_height)
+        if 0 <= row < len(self._row_task_ids):
+            return DragMode.CREATE
+        return DragMode.NONE
+
+    def _cursor_for_hover(self, pos: QPoint) -> Qt.CursorShape | None:
+        return self._HOVER_CURSORS.get(self._hover_mode_at_point(pos))
+
+    def _reset_cursor(self) -> None:
+        self._applied_cursor = None
+        self.unsetCursor()
+
+    def _apply_cursor(self, pos: QPoint) -> None:
+        """Set the cursor for whatever is under (or held by) the pointer."""
+        if self._drag_mode is DragMode.NONE:
+            cursor = self._cursor_for_hover(pos)
+        else:
+            cursor = self._ACTIVE_CURSORS.get(self._drag_mode)
+
+        # Mouse tracking means this runs on every pointer move, so only touch
+        # the cursor when it actually changes.
+        if cursor == self._applied_cursor:
+            return
+        self._applied_cursor = cursor
+
+        if cursor is None:
+            self.unsetCursor()
+        else:
+            self.setCursor(cursor)
+
     def _update_geometry(self) -> None:
         if not self._tasks:
             self.row_label_width = 20
         else:
             self.row_label_width = (
-                max(
-                    self._font_metrics.horizontalAdvance(task.name)
-                    for task in self._tasks.values()
-                )
-                + 20
+                max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
             )
 
         self._task_id_to_start_row.clear()
@@ -413,9 +723,7 @@ class ScheduleWidget(QWidget):
         for task_id in self._task_order:
             task = self._tasks[task_id]
             task_assignment_timespans = [
-                assignment.timespan
-                for assignment in self._assignments.values()
-                if assignment.task_id == task_id
+                assignment.timespan for assignment in self._assignments.values() if assignment.task_id == task_id
             ]
 
             light_rows = []
@@ -451,26 +759,33 @@ class ScheduleWidget(QWidget):
             current_row += self._task_id_to_total_rows[task_id]
 
         self._assignment_regions.clear()
+        self._assignment_rows.clear()
 
-        for assignment_id, assignment in self._assignments.items():
-            competing_regions = []
-            for other_id, other_region in self._assignment_regions.items():
-                if assignment.timespan.overlaps(self._assignments[other_id].timespan):
-                    competing_regions.append(other_region)
+        # Bars are packed first-fit in _assignment_order, so that order is
+        # exactly "which bar sits on which row" - which is what a vertical
+        # drag rewrites.
+        for assignment_id in self._assignment_order:
+            assignment = self._assignments.get(assignment_id)
+            if assignment is None or assignment.task_id not in self._task_id_to_start_row:
+                continue
 
-            row = self._task_id_to_start_row[assignment.task_id]
-            rect = self._get_rect_for_timespan(
-                start_row=row, timespan=assignment.timespan
-            )
-            while any(
-                rect.intersects(other_region) for other_region in competing_regions
-            ):
+            competing_regions = [
+                self._assignment_regions[other_id]
+                for other_id in self._assignment_regions
+                if assignment.timespan.overlaps(self._assignments[other_id].timespan)
+            ]
+
+            start_row = self._task_id_to_start_row[assignment.task_id]
+            last_row = start_row + self._task_id_to_total_rows[assignment.task_id] - 1
+
+            row = start_row
+            rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
+            while row < last_row and any(rect.intersects(other) for other in competing_regions):
                 row += 1
-                rect = self._get_rect_for_timespan(
-                    start_row=row, timespan=assignment.timespan
-                )
+                rect = self._get_rect_for_timespan(start_row=row, timespan=assignment.timespan)
 
             self._assignment_regions[assignment_id] = rect
+            self._assignment_rows[assignment_id] = row
 
         self.setMinimumHeight(self._content_height())
         self.updateGeometry()
@@ -505,9 +820,7 @@ class ScheduleWidget(QWidget):
         if not task.slots:
             return None
 
-        best_fitting_task_timespan = max(
-            task.slots, key=lambda slot: slot.overlap_minutes(timespan)
-        )
+        best_fitting_task_timespan = max(task.slots, key=lambda slot: slot.overlap_minutes(timespan))
 
         if best_fitting_task_timespan.overlap_minutes(timespan) < STEP_MINUTES:
             return None
@@ -549,20 +862,25 @@ class ScheduleWidget(QWidget):
     def set_scroll_area(self, scroll_area: QScrollArea | None) -> None:
         self._scroll_area = scroll_area
 
-    def set_employees(
-        self, employees: list[tuple[ID, Employee]], update: bool = True
-    ) -> None:
+    def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
         self._employees = dict(employees)
         if update:
             self.update()
 
-    def set_assignments(
-        self, assignments: list[tuple[ID, Assignment]], update: bool = True
-    ) -> None:
+    def set_assignments(self, assignments: list[tuple[ID, Assignment]], update: bool = True) -> None:
         self._assignments = dict(assignments)
+        self._assignment_order = [assignment_id for assignment_id, _ in assignments]
         if update:
             self._update_geometry()
             self.update()
+
+    def set_placement_validator(self, can_place: Callable[[ID, Assignment], bool] | None) -> None:
+        """Supply the check used to colour a drag preview.
+
+        Called with (assignment_id, candidate) while a bar is being dragged.
+        Keeping it a callback means the placement rules stay in the model.
+        """
+        self._can_place = can_place
 
     @property
     def grid_width(self) -> int:
@@ -574,9 +892,7 @@ class ScheduleWidget(QWidget):
         painter.save()
 
         # Task header background
-        painter.fillRect(
-            0, 0, self.row_label_width, self.height(), self.color_palette.midlight()
-        )
+        painter.fillRect(0, 0, self.row_label_width, self.height(), self.color_palette.midlight())
 
         # Grid background
         painter.fillRect(
@@ -601,10 +917,7 @@ class ScheduleWidget(QWidget):
             )
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, task.name)
 
-            y_pos = (
-                self._task_id_to_start_row[task_id]
-                + self._task_id_to_total_rows[task_id]
-            ) * self.row_height
+            y_pos = (self._task_id_to_start_row[task_id] + self._task_id_to_total_rows[task_id]) * self.row_height
             painter.drawLine(0, y_pos, self.row_label_width + self.grid_width, y_pos)
 
             # Empty slots
@@ -635,13 +948,96 @@ class ScheduleWidget(QWidget):
         current_time = TIME_START
         while current_time <= TIME_END:
             minutes_from_start = TIME_START.secsTo(current_time) / 60
-            x_pos = self.row_label_width + int(
-                minutes_from_start / total_minutes * self.grid_width
-            )
+            x_pos = self.row_label_width + int(minutes_from_start / total_minutes * self.grid_width)
 
             painter.drawLine(x_pos, 0, x_pos, self.height())
             current_time = current_time.addSecs(60 * TIME_INTERVAL_MINUTES)
 
+        painter.restore()
+
+    def _drag_label_text(self) -> str | None:
+        """What to show next to the cursor while dragging.
+
+        Resizing moves one edge, so only that edge's time is interesting;
+        moving or painting a bar changes both, so show the whole span.
+        """
+        timespan = self._drag_preview_timespan
+        if timespan is None:
+            return None
+
+        if self._drag_mode is DragMode.RESIZE_START:
+            return timespan.start.toString("HH:mm")
+        if self._drag_mode is DragMode.RESIZE_END:
+            return timespan.end.toString("HH:mm")
+        if self._drag_mode in (DragMode.MOVE, DragMode.CREATE):
+            return f"{timespan.start.toString('HH:mm')} - {timespan.end.toString('HH:mm')}"
+        return None
+
+    def _drag_label_rect(self, text: str) -> QRectF:
+        """Where the drag label sits: above-right of the pointer.
+
+        Pulled back inside the widget when the drag reaches an edge, so the
+        label never leaves the view.
+        """
+        metrics = QFontMetrics(self._font)
+        width = metrics.horizontalAdvance(text) + 2 * DRAG_LABEL_PADDING
+        height = metrics.height() + 2 * DRAG_LABEL_PADDING
+
+        left = self._drag_current_pos.x() + DRAG_LABEL_OFFSET.x()
+        top = self._drag_current_pos.y() + DRAG_LABEL_OFFSET.y()
+        left = max(0, min(left, self.width() - width))
+        top = max(0, min(top, self.height() - height))
+        return QRectF(left, top, width, height)
+
+    def _draw_drag_label(self, painter: QPainter) -> None:
+        """A small white box beside the pointer with the time being dragged."""
+        text = self._drag_label_text()
+        if text is None:
+            return
+
+        rect = self._drag_label_rect(text)
+
+        painter.save()
+        painter.setFont(self._font)
+        painter.setBrush(QColor(255, 255, 255))
+        pen = painter.pen()
+        pen.setColor(INVALID_PREVIEW_COLOR if not self._drag_preview_valid else QColor(80, 80, 80))
+        pen.setWidth(1)
+        painter.setPen(pen)
+        painter.drawRoundedRect(rect, 3, 3)
+        painter.setPen(QColor(0, 0, 0))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+        painter.restore()
+
+    def _draw_drag_preview(self, painter: QPainter) -> None:
+        """The translucent bar shown under the pointer during a drag."""
+        if self._ghost_rect is None:
+            return
+
+        if self._drag_mode is DragMode.CREATE:
+            if self._current_employee_id == -1:
+                return
+            color = QColor(self._employees[self._current_employee_id].color)
+        else:
+            assignment = self._assignments.get(self._drag_assignment_id)
+            if assignment is None:
+                return
+            # Red says "this will not be accepted" before the button is let go.
+            color = (
+                QColor(self._employees[assignment.employee_id].color)
+                if self._drag_preview_valid
+                else QColor(INVALID_PREVIEW_COLOR)
+            )
+
+        painter.save()
+        color.setAlpha(150)
+        painter.fillRect(self._ghost_rect, color)
+
+        pen = painter.pen()
+        pen.setColor(self.color_palette.highlight().color() if self._drag_preview_valid else INVALID_PREVIEW_COLOR)
+        pen.setWidth(2)
+        painter.setPen(pen)
+        painter.drawRect(self._ghost_rect)
         painter.restore()
 
     def draw_assignments(self, painter: QPainter):
@@ -665,9 +1061,7 @@ class ScheduleWidget(QWidget):
                 draw_note_label(painter, rect, assignment.note, self._font)
             painter.restore()
 
-    def _get_rect_for_timespan(
-        self, timespan: Timespan, start_row: int, num_rows: int = 1
-    ) -> QRectF:
+    def _get_rect_for_timespan(self, timespan: Timespan, start_row: int, num_rows: int = 1) -> QRectF:
         return rect_for_timespan(
             timespan=timespan,
             day_start=TIME_START,
@@ -679,7 +1073,8 @@ class ScheduleWidget(QWidget):
             row_label_width=self.row_label_width,
         )
 
-    def _auto_scroll_for_reorder(self, pos: QPoint) -> None:
+    def _auto_scroll(self, pos: QPoint) -> None:
+        """Nudge the scroll area when a drag reaches the top or bottom edge."""
         if self._scroll_area is None:
             return
         viewport = self._scroll_area.viewport()

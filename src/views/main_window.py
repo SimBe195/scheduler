@@ -171,6 +171,8 @@ class MainWindow(QMainWindow):
             self._on_assignment_deleted
         )
         self._day_selection_panel.tasks_reordered.connect(self._on_tasks_reordered)
+        self._day_selection_panel.assignments_reordered.connect(self._on_assignments_reordered)
+        self._day_selection_panel.set_placement_validator(self._can_place_assignment)
 
         self._employee_panel.employee_selected.connect(
             self._on_employee_selection_changed
@@ -323,6 +325,15 @@ class MainWindow(QMainWindow):
 
     def _on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
         self._schedule_model.remove_assignment(weekday, assignment_id)
+        self._refresh(weekday=weekday, dirty=True)
+
+    def _can_place_assignment(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> bool:
+        # Looked up through self._schedule_model on every call, so it keeps
+        # working after a file open swaps the model.
+        return self._schedule_model.can_replace_assignment(weekday, assignment_id, assignment)
+
+    def _on_assignments_reordered(self, weekday: Weekday, assignment_order: list[ID]) -> None:
+        self._schedule_model.set_assignment_order(weekday, assignment_order)
         self._refresh(weekday=weekday, dirty=True)
 
     def _on_tasks_reordered(self, weekday: Weekday, task_order: list[ID]) -> None:

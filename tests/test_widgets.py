@@ -393,3 +393,57 @@ class TestEmployeeExportDialogSettings:
 
         dialog._set_all(True)
         assert dialog._ok_button.isEnabled()
+
+
+class TestTimeHeaderFollowsTheGrid:
+    """The ruler above the grid mirrors the schedule's horizontal geometry."""
+
+    @staticmethod
+    def _spy_header_class():
+        from src.views.time_header_widget import TimeHeaderWidget
+
+        class SpyHeader(TimeHeaderWidget):
+            # TimeHeaderWidget connects self.update in __init__, and a bound
+            # method resolves through type(self) - so overriding here is what
+            # the signal actually calls.
+            def update(self, *args, **kwargs):
+                self.repaints = getattr(self, "repaints", 0) + 1
+                super().update(*args, **kwargs)
+
+        return SpyHeader
+
+    def _pair(self):
+        schedule = ScheduleWidget()
+        schedule.set_tasks([(0, task("Kasse", [slot("08:00", "16:00")]))])
+        header = self._spy_header_class()(schedule)
+        schedule.show()
+        header.show()
+        return schedule, header
+
+    def test_the_header_repaints_when_the_schedule_data_changes(self):
+        schedule, header = self._pair()
+        before = getattr(header, "repaints", 0)
+
+        schedule.set_tasks([(0, task("Anders", [slot("09:00", "12:00")]))])
+
+        assert getattr(header, "repaints", 0) > before
+
+    def test_the_header_repaints_when_the_schedule_resizes(self):
+        schedule, header = self._pair()
+        schedule.resize(900, 300)
+        before = getattr(header, "repaints", 0)
+
+        schedule.resize(500, 300)
+
+        assert getattr(header, "repaints", 0) > before
+
+    def test_discarding_the_header_does_not_raise(self):
+        """It used to keep filtering the schedule's events after teardown."""
+        import gc
+
+        schedule, header = self._pair()
+        del header
+        gc.collect()
+
+        schedule.resize(640, 300)
+        schedule.set_tasks([(0, task("Noch anders", [slot("10:00", "11:00")]))])

@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from functools import partial
+
 from PySide6.QtCore import QSize, Signal
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
@@ -16,6 +19,7 @@ class DaySelectionPanel(QWidget):
     assignment_edited = Signal(Weekday, ID, Assignment)
     assignment_deleted = Signal(Weekday, ID)
     tasks_reordered = Signal(Weekday, list)
+    assignments_reordered = Signal(Weekday, list)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -39,6 +43,7 @@ class DaySelectionPanel(QWidget):
             schedule_view.assignment_edited.connect(self._on_assignment_edited)
             schedule_view.assignment_deleted.connect(self._on_assignment_deleted)
             schedule_view.tasks_reordered.connect(self._on_tasks_reordered)
+            schedule_view.assignments_reordered.connect(self._on_assignments_reordered)
 
             schedule_scroll_area = QScrollArea()
             schedule_scroll_area.setWidgetResizable(True)
@@ -81,6 +86,14 @@ class DaySelectionPanel(QWidget):
 
     def _on_tasks_reordered(self, task_order: list[ID]) -> None:
         self.tasks_reordered.emit(self.get_current_day(), task_order)
+
+    def _on_assignments_reordered(self, assignment_order: list[ID]) -> None:
+        self.assignments_reordered.emit(self.get_current_day(), assignment_order)
+
+    def set_placement_validator(self, can_place: Callable[[Weekday, ID, Assignment], bool]) -> None:
+        """Give each day's grid a validity check bound to that weekday."""
+        for weekday, view in self._schedule_views.items():
+            view.set_placement_validator(partial(can_place, weekday))
 
     def set_current_employee(self, employee_id: ID) -> None:
         for view in self._schedule_views.values():
