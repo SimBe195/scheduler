@@ -134,7 +134,15 @@ class TestMalformedFiles:
             "employees": [],
             "days": {
                 "Montag": {
-                    "tasks": [[0, {"name": "X", "slots": [{"start": "99:99", "end": "10:00", "min_people": "0", "max_people": "1"}]}]],
+                    "tasks": [
+                        [
+                            0,
+                            {
+                                "name": "X",
+                                "slots": [{"start": "99:99", "end": "10:00", "min_people": "0", "max_people": "1"}],
+                            },
+                        ]
+                    ],
                     "assignments": [],
                 }
             },
@@ -170,9 +178,7 @@ class TestRejectedAssignments:
                             0,
                             {
                                 "name": "Kasse",
-                                "slots": [
-                                    {"start": "08:00", "end": "12:00", "min_people": "0", "max_people": "1"}
-                                ],
+                                "slots": [{"start": "08:00", "end": "12:00", "min_people": "0", "max_people": "1"}],
                             },
                         ]
                     ],

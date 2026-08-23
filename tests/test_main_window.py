@@ -67,18 +67,14 @@ class TestSaving:
 
     def test_a_failed_save_leaves_no_temp_files_behind(self, window, tmp_path, monkeypatch):
         out = tmp_path / "plan.json"
-        monkeypatch.setattr(
-            "src.views.main_window.json.dump", lambda *a, **k: (_ for _ in ()).throw(OSError("nope"))
-        )
+        monkeypatch.setattr("src.views.main_window.json.dump", lambda *a, **k: (_ for _ in ()).throw(OSError("nope")))
         window._save_to_path(out)
 
         assert list(tmp_path.iterdir()) == []
 
     def test_a_failed_save_keeps_the_document_dirty(self, window, tmp_path, monkeypatch):
         window._set_dirty(True)
-        monkeypatch.setattr(
-            "src.views.main_window.json.dump", lambda *a, **k: (_ for _ in ()).throw(OSError("nope"))
-        )
+        monkeypatch.setattr("src.views.main_window.json.dump", lambda *a, **k: (_ for _ in ()).throw(OSError("nope")))
         window._save_to_path(tmp_path / "plan.json")
 
         assert window._dirty is True

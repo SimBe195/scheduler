@@ -42,11 +42,11 @@ DRAG_LABEL_OFFSET = QPoint(14, -28)
 
 class DragMode(Enum):
     NONE = auto()
-    CREATE = auto()          # drag on empty grid: paint a new assignment
-    MOVE = auto()            # drag a bar: shift it in time and/or restack it
-    RESIZE_START = auto()    # drag a bar's left edge
-    RESIZE_END = auto()      # drag a bar's right edge
-    REORDER_TASK = auto()    # drag a task label: reorder the task rows
+    CREATE = auto()  # drag on empty grid: paint a new assignment
+    MOVE = auto()  # drag a bar: shift it in time and/or restack it
+    RESIZE_START = auto()  # drag a bar's left edge
+    RESIZE_END = auto()  # drag a bar's right edge
+    REORDER_TASK = auto()  # drag a task label: reorder the task rows
 
 
 class ScheduleWidget(QWidget):
@@ -334,9 +334,7 @@ class ScheduleWidget(QWidget):
         if dragged_timespan is None:
             return
 
-        cropped_timespan = self._crop_to_task_timespan(
-            timespan=dragged_timespan, task=self._tasks[self._drag_task_id]
-        )
+        cropped_timespan = self._crop_to_task_timespan(timespan=dragged_timespan, task=self._tasks[self._drag_task_id])
         if cropped_timespan is None:
             return
 

@@ -22,14 +22,10 @@ class WarningPanel(QWidget):
         self._layout.addWidget(self._label)
 
         self._warning_list = QListWidget()
-        sizePolicy1 = QSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum
-        )
+        sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
-        sizePolicy1.setHeightForWidth(
-            self._warning_list.sizePolicy().hasHeightForWidth()
-        )
+        sizePolicy1.setHeightForWidth(self._warning_list.sizePolicy().hasHeightForWidth())
         self._warning_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self._warning_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._warning_list.setSizePolicy(sizePolicy1)

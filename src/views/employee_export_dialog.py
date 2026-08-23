@@ -19,9 +19,7 @@ from ..types import ID
 class EmployeeExportDialog(QDialog):
     _settings_key = "employee_export/selected_ids"
 
-    def __init__(
-        self, employees: list[tuple[ID, Employee]], parent: QWidget | None = None
-    ) -> None:
+    def __init__(self, employees: list[tuple[ID, Employee]], parent: QWidget | None = None) -> None:
         super().__init__(parent)
 
         self.setWindowTitle("Mitarbeiter auswählen")
@@ -29,9 +27,7 @@ class EmployeeExportDialog(QDialog):
         layout = QVBoxLayout()
         self.setLayout(layout)
 
-        layout.addWidget(
-            QLabel("Für welche Mitarbeiter sollen Übersichten exportiert werden?")
-        )
+        layout.addWidget(QLabel("Für welche Mitarbeiter sollen Übersichten exportiert werden?"))
 
         self._checkboxes: list[tuple[ID, QCheckBox]] = []
 
@@ -80,9 +76,7 @@ class EmployeeExportDialog(QDialog):
         select_all_button.clicked.connect(lambda: self._set_all(True))
         select_none_button.clicked.connect(lambda: self._set_all(False))
 
-        button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self._ok_button = button_box.button(QDialogButtonBox.StandardButton.Ok)
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
@@ -131,8 +125,4 @@ class EmployeeExportDialog(QDialog):
         super().accept()
 
     def selected_employee_ids(self) -> list[ID]:
-        return [
-            employee_id
-            for employee_id, checkbox in self._checkboxes
-            if checkbox.isChecked()
-        ]
+        return [employee_id for employee_id, checkbox in self._checkboxes if checkbox.isChecked()]

@@ -35,9 +35,7 @@ class TaskEntryDialog(QDialog):
 
         form_layout.addRow(QLabel("Bezeichnung:"), self._name_input)
 
-        form_layout.setLabelAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         main_layout.addLayout(form_layout)
 
         main_layout.addStretch(1)
@@ -64,9 +62,7 @@ class TaskEntryDialog(QDialog):
 
         self._edit_slot_button = QPushButton("Slot bearbeiten...")
         self._edit_slot_button.setEnabled(False)
-        self._edit_slot_button.clicked.connect(
-            lambda: self.on_edit_slot(self._timeslot_list.currentItem())
-        )
+        self._edit_slot_button.clicked.connect(lambda: self.on_edit_slot(self._timeslot_list.currentItem()))
         slot_buttons_layout.addWidget(self._edit_slot_button)
 
         self._remove_slot_button = QPushButton("Slot entfernen")
@@ -75,21 +71,15 @@ class TaskEntryDialog(QDialog):
         slot_buttons_layout.addWidget(self._remove_slot_button)
 
         self._timeslot_list.itemSelectionChanged.connect(
-            lambda: self._edit_slot_button.setEnabled(
-                len(self._timeslot_list.selectedItems()) > 0
-            )
+            lambda: self._edit_slot_button.setEnabled(len(self._timeslot_list.selectedItems()) > 0)
         )
         self._timeslot_list.itemSelectionChanged.connect(
-            lambda: self._remove_slot_button.setEnabled(
-                len(self._timeslot_list.selectedItems()) > 0
-            )
+            lambda: self._remove_slot_button.setEnabled(len(self._timeslot_list.selectedItems()) > 0)
         )
 
         main_layout.addStretch(1)
 
-        self.button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.button_box.accepted.connect(self._on_accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
@@ -152,9 +142,7 @@ class TaskEntryDialog(QDialog):
         row = self._timeslot_list.row(item)
         slot = self._slot_at_index(row)
 
-        dialog = NewTimeslotDialog(
-            slot=slot, other_slots=self._collect_slots(exclude_idx=row)
-        )
+        dialog = NewTimeslotDialog(slot=slot, other_slots=self._collect_slots(exclude_idx=row))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         new_slot = dialog.get_timeslot()
@@ -180,7 +168,6 @@ class TaskEntryDialog(QDialog):
         return Task(
             name=self._task_name(),
             slots=[
-                self._timeslot_list.item(i).data(Qt.ItemDataRole.UserRole)
-                for i in range(self._timeslot_list.count())
+                self._timeslot_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self._timeslot_list.count())
             ],
         )

@@ -121,9 +121,7 @@ class DailySchedule:
                 )
             tick = tick.addSecs(STEP_MINUTES * 60)
 
-    def add_assignment(
-        self, assignment: Assignment, employee_manager: "Manager[Employee] | None" = None
-    ) -> ID:
+    def add_assignment(self, assignment: Assignment, employee_manager: "Manager[Employee] | None" = None) -> ID:
         self.validate_assignment(assignment, employee_manager=employee_manager)
         return self.assignment_manager.add(assignment)
 
@@ -140,9 +138,7 @@ class DailySchedule:
         """
         if not self.assignment_manager.has_id(assignment_id):
             raise AssignmentFailedException("Die zu bearbeitende Zuteilung existiert nicht mehr.")
-        self.validate_assignment(
-            assignment, employee_manager=employee_manager, ignore_ids=frozenset({assignment_id})
-        )
+        self.validate_assignment(assignment, employee_manager=employee_manager, ignore_ids=frozenset({assignment_id}))
         self.assignment_manager.set(assignment_id, assignment)
 
     def restore_assignment(

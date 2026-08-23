@@ -285,9 +285,7 @@ class TestRestacking:
 
     def test_non_overlapping_bars_are_not_swapped(self):
         """Two bars that never share a row have no stacking relationship."""
-        grid = build_grid(
-            [(0, assignment_at(0, "09:00", "10:00")), (1, assignment_at(1, "11:00", "12:00"))]
-        )
+        grid = build_grid([(0, assignment_at(0, "09:00", "10:00")), (1, assignment_at(1, "11:00", "12:00"))])
         reorders = []
         grid.widget.assignments_reordered.connect(lambda order: reorders.append(list(order)))
 
@@ -367,9 +365,7 @@ class TestDragThreshold:
         assert grid.widget._ghost_rect is None
 
     def test_a_right_click_does_not_start_a_drag(self, grid):
-        grid.widget.mousePressEvent(
-            _event(QMouseEvent.Type.MouseButtonPress, grid.body(0), Qt.MouseButton.RightButton)
-        )
+        grid.widget.mousePressEvent(_event(QMouseEvent.Type.MouseButtonPress, grid.body(0), Qt.MouseButton.RightButton))
         assert grid.widget._drag_mode is DragMode.NONE
 
 

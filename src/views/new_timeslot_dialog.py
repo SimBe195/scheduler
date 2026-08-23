@@ -64,16 +64,12 @@ class NewTimeslotDialog(QDialog):
             self._max_people_input.setValue(slot.max_people)
         form_layout.addRow(QLabel("Max. Personen:"), self._max_people_input)
 
-        form_layout.setLabelAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         main_layout.addLayout(form_layout)
         main_layout.addStretch(1)
 
-        self.button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.button_box.accepted.connect(self._on_accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
@@ -84,9 +80,7 @@ class NewTimeslotDialog(QDialog):
 
     def _on_accept(self) -> None:
         if self._start_time_input.time() >= self._end_time_input.time():
-            QMessageBox.warning(
-                self, "Ungültige Zeiteingabe", "Startzeit muss vor Endzeit liegen."
-            )
+            QMessageBox.warning(self, "Ungültige Zeiteingabe", "Startzeit muss vor Endzeit liegen.")
             return
         if self._min_people_input.value() > self._max_people_input.value():
             QMessageBox.warning(

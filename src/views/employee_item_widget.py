@@ -30,7 +30,7 @@ class EmployeeItemWidget(QWidget):
         self._hours_label = QLabel()
         self._hours_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._hours_label.setText(
-            f"<font color='{text_color.name()}'>{assigned_minutes//60:02d}:{assigned_minutes%60:02d} / {total_minutes//60:02d}:{total_minutes%60:02d} Stunden</font>"
+            f"<font color='{text_color.name()}'>{assigned_minutes // 60:02d}:{assigned_minutes % 60:02d} / {total_minutes // 60:02d}:{total_minutes % 60:02d} Stunden</font>"
         )
 
         self._hours_label.setAlignment(Qt.AlignmentFlag.AlignRight)

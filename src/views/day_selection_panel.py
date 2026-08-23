@@ -47,12 +47,8 @@ class DaySelectionPanel(QWidget):
 
             schedule_scroll_area = QScrollArea()
             schedule_scroll_area.setWidgetResizable(True)
-            schedule_scroll_area.setHorizontalScrollBarPolicy(
-                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-            )
-            schedule_scroll_area.setVerticalScrollBarPolicy(
-                Qt.ScrollBarPolicy.ScrollBarAlwaysOn
-            )
+            schedule_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            schedule_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
             schedule_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
             schedule_scroll_area.setWidget(schedule_view)
             schedule_view.set_scroll_area(schedule_scroll_area)
@@ -99,15 +95,11 @@ class DaySelectionPanel(QWidget):
         for view in self._schedule_views.values():
             view.set_current_employee_id(employee_id)
 
-    def set_employees(
-        self, employees: list[tuple[ID, Employee]], update: bool = True
-    ) -> None:
+    def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
         for weekday in Weekday:
             self._schedule_views[weekday].set_employees(employees, update=update)
 
-    def set_tasks(
-        self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True
-    ) -> None:
+    def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
         self._schedule_views[weekday].set_tasks(tasks, update=update)
 
     def set_assignments(

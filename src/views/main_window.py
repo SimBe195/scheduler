@@ -121,9 +121,7 @@ class MainWindow(QMainWindow):
         self._act_save_as.setShortcut(QKeySequence.SaveAs)  # type: ignore
         file_menu.addSeparator()
         self._act_export_pdf = file_menu.addAction("Gesamtübersicht exportieren")
-        self._act_export_employee_pdf = file_menu.addAction(
-            "Mitarbeiter-Übersichten exportieren"
-        )
+        self._act_export_employee_pdf = file_menu.addAction("Mitarbeiter-Übersichten exportieren")
         file_menu.addSeparator()
         self._act_quit = file_menu.addAction("Beenden")
         self._act_quit.setShortcut(QKeySequence.Quit)  # type: ignore
@@ -137,9 +135,7 @@ class MainWindow(QMainWindow):
         self._title_label.setFont(font)
         self._top_layout.addWidget(self._title_label)
 
-        self._top_spacer = QSpacerItem(
-            40, 20, hData=QSizePolicy.Policy.Expanding, vData=QSizePolicy.Policy.Minimum
-        )
+        self._top_spacer = QSpacerItem(40, 20, hData=QSizePolicy.Policy.Expanding, vData=QSizePolicy.Policy.Minimum)
         self._top_layout.addItem(self._top_spacer)
 
         self._top_button_layout = QHBoxLayout()
@@ -160,23 +156,15 @@ class MainWindow(QMainWindow):
         self._verticalLayout.addLayout(self._top_layout)
 
     def _connect_signals(self) -> None:
-        self._day_selection_panel.current_day_changed.connect(
-            self._refresh_view_for_day
-        )
-        self._day_selection_panel.assignment_created.connect(
-            self._on_assignment_created
-        )
+        self._day_selection_panel.current_day_changed.connect(self._refresh_view_for_day)
+        self._day_selection_panel.assignment_created.connect(self._on_assignment_created)
         self._day_selection_panel.assignment_edited.connect(self._on_assignment_edited)
-        self._day_selection_panel.assignment_deleted.connect(
-            self._on_assignment_deleted
-        )
+        self._day_selection_panel.assignment_deleted.connect(self._on_assignment_deleted)
         self._day_selection_panel.tasks_reordered.connect(self._on_tasks_reordered)
         self._day_selection_panel.assignments_reordered.connect(self._on_assignments_reordered)
         self._day_selection_panel.set_placement_validator(self._can_place_assignment)
 
-        self._employee_panel.employee_selected.connect(
-            self._on_employee_selection_changed
-        )
+        self._employee_panel.employee_selected.connect(self._on_employee_selection_changed)
         self._employee_panel.employee_created.connect(self._on_employee_created)
         self._employee_panel.employee_edited.connect(self._on_employee_edited)
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
@@ -211,9 +199,7 @@ class MainWindow(QMainWindow):
             self,
             "Nicht gespeicherte Änderungen",
             "Möchten Sie die Änderungen speichern?",
-            QMessageBox.StandardButton.Yes
-            | QMessageBox.StandardButton.No
-            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Yes,
         )
 
@@ -272,15 +258,9 @@ class MainWindow(QMainWindow):
         self._warning_panel.set_warnings(self._schedule_model.compute_warnings())
 
     def _refresh_view_for_day(self, weekday: Weekday) -> None:
-        self._day_selection_panel.set_employees(
-            self._schedule_model.all_employees(), update=False
-        )
-        self._day_selection_panel.set_tasks(
-            weekday, self._schedule_model.all_tasks(weekday), update=False
-        )
-        self._day_selection_panel.set_assignments(
-            weekday, self._schedule_model.all_assignments(weekday), update=True
-        )
+        self._day_selection_panel.set_employees(self._schedule_model.all_employees(), update=False)
+        self._day_selection_panel.set_tasks(weekday, self._schedule_model.all_tasks(weekday), update=False)
+        self._day_selection_panel.set_assignments(weekday, self._schedule_model.all_assignments(weekday), update=True)
 
         self.updateGeometry()
 
@@ -288,9 +268,7 @@ class MainWindow(QMainWindow):
         for weekday in Weekday:
             self._refresh_view_for_day(weekday)
 
-    def _refresh(
-        self, weekday: Weekday | None = None, dirty: bool | None = None
-    ) -> None:
+    def _refresh(self, weekday: Weekday | None = None, dirty: bool | None = None) -> None:
         self._refresh_employee_panel()
 
         if weekday is not None:
@@ -312,9 +290,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
             self._refresh(weekday=weekday)
 
-    def _on_assignment_edited(
-        self, weekday: Weekday, assignment_id: ID, assignment: Assignment
-    ) -> None:
+    def _on_assignment_edited(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> None:
         try:
             self._schedule_model.replace_assignment(weekday, assignment_id, assignment)
             self._refresh(weekday=weekday, dirty=True)
@@ -357,9 +333,7 @@ class MainWindow(QMainWindow):
         self._refresh(dirty=True)
 
     def _on_employee_overview(self, employee_id: ID) -> None:
-        EmployeeOverviewDialog(
-            schedule_model=self._schedule_model, employee_id=employee_id, parent=self
-        ).exec()
+        EmployeeOverviewDialog(schedule_model=self._schedule_model, employee_id=employee_id, parent=self).exec()
 
     def _on_task_created(self) -> None:
         current_day = self._day_selection_panel.get_current_day()
@@ -392,8 +366,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Zuteilungen angepasst",
-                f"{dropped} Zuteilung(en) passten nicht mehr in die geänderten Slots "
-                "und wurden entfernt.",
+                f"{dropped} Zuteilung(en) passten nicht mehr in die geänderten Slots und wurden entfernt.",
             )
 
     def _on_task_removed(self) -> None:
@@ -404,16 +377,12 @@ class MainWindow(QMainWindow):
         if task_id is None:
             return
 
-        if confirm(
-            f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'
-        ):
+        if confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'):
             daily_schedule.remove_task(task_id)
             self._refresh(weekday=current_day, dirty=True)
 
     def _on_assignments_cleanup(self) -> None:
-        dialog = AssignmentCleanupDialog(
-            employees=self._schedule_model.all_employees(), parent=self
-        )
+        dialog = AssignmentCleanupDialog(employees=self._schedule_model.all_employees(), parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
@@ -428,9 +397,7 @@ class MainWindow(QMainWindow):
         ):
             return
 
-        removed = self._schedule_model.remove_assignments_for_employees(
-            employee_ids, weekdays
-        )
+        removed = self._schedule_model.remove_assignments_for_employees(employee_ids, weekdays)
         if removed:
             self._refresh(dirty=True)
 
@@ -494,9 +461,7 @@ class MainWindow(QMainWindow):
         return self._save_to_path(self._current_path)
 
     def _on_file_save_as(self) -> bool:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Speichern unter", "", "Zeitpläne (*.json)"
-        )
+        path, _ = QFileDialog.getSaveFileName(self, "Speichern unter", "", "Zeitpläne (*.json)")
 
         if not path:
             return False
@@ -508,9 +473,7 @@ class MainWindow(QMainWindow):
         return self._save_to_path(self._current_path)
 
     def _on_export_pdf(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Exportieren als PDF", "", "PDF (*.pdf)"
-        )
+        path, _ = QFileDialog.getSaveFileName(self, "Exportieren als PDF", "", "PDF (*.pdf)")
         if not path:
             return
 
@@ -533,20 +496,14 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Export", "Keine Mitarbeiter ausgewählt.")
             return
 
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Mitarbeiter-Übersichten exportieren", "", "PDF (*.pdf)"
-        )
+        path, _ = QFileDialog.getSaveFileName(self, "Mitarbeiter-Übersichten exportieren", "", "PDF (*.pdf)")
         if not path:
             return
 
         if not path.endswith(".pdf"):
             path += ".pdf"
 
-        if export_employee_overviews_to_pdf(
-            self._schedule_model, Path(path), selected_ids
-        ):
-            QMessageBox.information(
-                self, "Export", "Mitarbeiter-Übersichten wurden exportiert."
-            )
+        if export_employee_overviews_to_pdf(self._schedule_model, Path(path), selected_ids):
+            QMessageBox.information(self, "Export", "Mitarbeiter-Übersichten wurden exportiert.")
         else:
             QMessageBox.critical(self, "Export", "Export fehlgeschlagen.")

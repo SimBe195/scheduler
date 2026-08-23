@@ -18,19 +18,13 @@ from ..types import ID, Weekday
 
 
 class AssignmentCleanupDialog(QDialog):
-    def __init__(
-        self, employees: list[tuple[ID, Employee]], parent: QWidget | None = None
-    ) -> None:
+    def __init__(self, employees: list[tuple[ID, Employee]], parent: QWidget | None = None) -> None:
         super().__init__(parent)
 
         self.setWindowTitle("Zuteilungen löschen")
 
         layout = QVBoxLayout(self)
-        layout.addWidget(
-            QLabel(
-                "Wähle Mitarbeiter und Wochentage, deren Zuteilungen gelöscht werden sollen."
-            )
-        )
+        layout.addWidget(QLabel("Wähle Mitarbeiter und Wochentage, deren Zuteilungen gelöscht werden sollen."))
 
         content_layout = QHBoxLayout()
         layout.addLayout(content_layout)
@@ -42,9 +36,7 @@ class AssignmentCleanupDialog(QDialog):
         self._employee_checkboxes: list[tuple[ID, QCheckBox]] = []
         employee_scroll = QScrollArea()
         employee_scroll.setWidgetResizable(True)
-        employee_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
+        employee_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         employee_scroll.setMinimumHeight(220)
 
         employee_container = QWidget()
@@ -85,9 +77,7 @@ class AssignmentCleanupDialog(QDialog):
         self._weekday_checkboxes: list[tuple[Weekday, QCheckBox]] = []
         weekday_scroll = QScrollArea()
         weekday_scroll.setWidgetResizable(True)
-        weekday_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
+        weekday_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         weekday_container = QWidget()
         weekday_list_layout = QVBoxLayout()
@@ -110,9 +100,7 @@ class AssignmentCleanupDialog(QDialog):
         weekday_column.addLayout(weekday_button_row)
         content_layout.addWidget(weekday_group)
 
-        button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self._ok_button = button_box.button(QDialogButtonBox.StandardButton.Ok)
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
@@ -141,20 +129,10 @@ class AssignmentCleanupDialog(QDialog):
     def _update_ok_button(self) -> None:
         if self._ok_button is None:
             return
-        self._ok_button.setEnabled(
-            bool(self.selected_employee_ids()) and bool(self.selected_weekdays())
-        )
+        self._ok_button.setEnabled(bool(self.selected_employee_ids()) and bool(self.selected_weekdays()))
 
     def selected_employee_ids(self) -> list[ID]:
-        return [
-            employee_id
-            for employee_id, checkbox in self._employee_checkboxes
-            if checkbox.isChecked()
-        ]
+        return [employee_id for employee_id, checkbox in self._employee_checkboxes if checkbox.isChecked()]
 
     def selected_weekdays(self) -> list[Weekday]:
-        return [
-            weekday
-            for weekday, checkbox in self._weekday_checkboxes
-            if checkbox.isChecked()
-        ]
+        return [weekday for weekday, checkbox in self._weekday_checkboxes if checkbox.isChecked()]
