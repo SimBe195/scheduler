@@ -15,13 +15,6 @@ dev = [
   "pytest>=8.0.0",
 ]
 
-[tool.basedpyright]
-typeCheckingMode = "all"
-reportMissingTypeStubs = false
-reportUnknownMemberType = false
-reportAny = false
-reportUnusedCallResult = false
-
 [tool.ruff]
 line-length = 120
 
