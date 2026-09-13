@@ -345,6 +345,7 @@ class ScheduleModel:
                 warnings.append(
                     ScheduleWarning(
                         warning_type=WarningType.EMPLOYEE_UNDER_HOURS,
+                        employee_id=employee_id,
                         message=f'Mitarbeiter "{employee.name}" unterschreitet die Soll-Stunden um '
                         f"{format_minutes(-delta)} Stunden.",
                     )
@@ -353,6 +354,7 @@ class ScheduleModel:
                 warnings.append(
                     ScheduleWarning(
                         warning_type=WarningType.EMPLOYEE_OVER_HOURS,
+                        employee_id=employee_id,
                         message=f'Mitarbeiter "{employee.name}" überschreitet die Soll-Stunden um '
                         f"{format_minutes(delta)} Stunden.",
                     )
@@ -395,6 +397,7 @@ class ScheduleModel:
                     warnings.append(
                         ScheduleWarning(
                             warning_type=WarningType.SLOT_UNDERSTAFFED,
+                            weekday=weekday,
                             message=f'Aufgabe "{task.name}" am {weekday.value} ist von '
                             f"{span.start.toString('HH:mm')} Uhr bis {span.end.toString('HH:mm')} Uhr unterbesetzt.",
                         )
@@ -423,6 +426,8 @@ class ScheduleModel:
                     warnings.append(
                         ScheduleWarning(
                             warning_type=WarningType.EMPLOYEE_DUAL_ASSIGNED,
+                            employee_id=employee_id,
+                            weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} von '
                             f"{assignment.timespan.start.toString('HH:mm')} Uhr bis "
                             f"{curr_run_end.toString('HH:mm')} Uhr zwei Aufgaben gleichzeitig zugewiesen.",
@@ -443,6 +448,8 @@ class ScheduleModel:
                     warnings.append(
                         ScheduleWarning(
                             warning_type=WarningType.NO_BREAK,
+                            employee_id=employee_id,
+                            weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" arbeitet am {weekday.value} von '
                             f"{run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr ohne Pause.",
                         )
@@ -452,6 +459,8 @@ class ScheduleModel:
                     warnings.append(
                         ScheduleWarning(
                             warning_type=WarningType.SHORT_WORKTIME,
+                            employee_id=employee_id,
+                            weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} einen kurzen '
                             f"Arbeitsabschnitt von {run.start.toString('HH:mm')} Uhr bis "
                             f"{run.end.toString('HH:mm')} Uhr.",
@@ -462,6 +471,8 @@ class ScheduleModel:
                 warnings.append(
                     ScheduleWarning(
                         warning_type=WarningType.MULTIPLE_BREAKS,
+                        employee_id=employee_id,
+                        weekday=weekday,
                         message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} {len(breaks)} Pausen.',
                     )
                 )
@@ -471,6 +482,8 @@ class ScheduleModel:
                     warnings.append(
                         ScheduleWarning(
                             warning_type=WarningType.LONG_BREAK,
+                            employee_id=employee_id,
+                            weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} eine Pause mit einer '
                             f"Dauer von {break_span.total_minutes()} Minuten.",
                         )

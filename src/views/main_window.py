@@ -255,6 +255,8 @@ class MainWindow(QMainWindow):
         self._employee_panel.set_employees(employees)
 
     def _refresh_warning_panel(self) -> None:
+        # Employees first: the filter menu lists them by name.
+        self._warning_panel.set_employees(self._schedule_model.all_employees())
         self._warning_panel.set_warnings(self._schedule_model.compute_warnings())
 
     def _refresh_view_for_day(self, weekday: Weekday) -> None:
