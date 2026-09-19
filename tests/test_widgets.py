@@ -224,6 +224,9 @@ class TestScheduleWidgetSignals:
 
                 return QDialog.DialogCode.Accepted
 
+            def get_employee_id(self):
+                return 0
+
             def get_timespan(self):
                 return span("09:00", "13:00")
 

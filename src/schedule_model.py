@@ -280,21 +280,26 @@ class ScheduleModel:
     def remove_assignment(self, weekday: Weekday, assignment_id: ID) -> None:
         self.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
 
-    def can_replace_assignment(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> bool:
-        """Whether replace_assignment would succeed, without doing it.
+    def assignment_error(self, weekday: Weekday, assignment: Assignment, assignment_id: ID | None = None) -> str | None:
+        """Why ``assignment`` could not be stored, or None if it could.
 
-        Lets the schedule widget colour a drag preview while it is still being
-        dragged, using the same rules that the commit will be checked against.
+        Lets the grid colour a drag preview and the dialog explain a refusal,
+        both using the rules the commit will actually be checked against.
+        ``assignment_id`` is the assignment being replaced, if any, so an edit
+        does not conflict with itself.
         """
+        ignore_ids = frozenset() if assignment_id is None else frozenset({assignment_id})
         try:
             self.get_daily_schedule(weekday=weekday).validate_assignment(
-                assignment,
-                employee_manager=self.employee_manager,
-                ignore_ids=frozenset({assignment_id}),
+                assignment, employee_manager=self.employee_manager, ignore_ids=ignore_ids
             )
-        except AssignmentFailedException:
-            return False
-        return True
+        except AssignmentFailedException as error:
+            return str(error)
+        return None
+
+    def can_replace_assignment(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> bool:
+        """Whether replace_assignment would succeed, without doing it."""
+        return self.assignment_error(weekday, assignment, assignment_id) is None
 
     def set_assignment_order(self, weekday: Weekday, order: list[ID]) -> None:
         """Reorder the day's assignments.

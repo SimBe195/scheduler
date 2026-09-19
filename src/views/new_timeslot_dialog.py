@@ -28,11 +28,13 @@ class NewTimeslotDialog(QDialog):
         main_layout = QVBoxLayout(self)
         form_layout = QFormLayout()
 
+        # The fields are not range-limited to the day window: a QTimeEdit
+        # applies its range to every keystroke, which makes times at the edge
+        # of the window impossible to type. The window is checked on OK.
+
         self._start_time_input = TimeEditWidget()
         self._start_time_input.setDisplayFormat("HH:mm")
         self._start_time_input.setTime(TIME_START)
-        self._start_time_input.setMinimumTime(TIME_START)
-        self._start_time_input.setMaximumTime(TIME_END)
         self._start_time_input.setMaximumWidth(80)
         if slot is not None:
             self._start_time_input.setTime(slot.start)
@@ -41,8 +43,6 @@ class NewTimeslotDialog(QDialog):
         self._end_time_input = TimeEditWidget()
         self._end_time_input.setDisplayFormat("HH:mm")
         self._end_time_input.setTime(TIME_END)
-        self._end_time_input.setMinimumTime(TIME_START)
-        self._end_time_input.setMaximumTime(TIME_END)
         self._end_time_input.setMaximumWidth(80)
         if slot is not None:
             self._end_time_input.setTime(slot.end)
@@ -81,6 +81,14 @@ class NewTimeslotDialog(QDialog):
     def _on_accept(self) -> None:
         if self._start_time_input.time() >= self._end_time_input.time():
             QMessageBox.warning(self, "Ungültige Zeiteingabe", "Startzeit muss vor Endzeit liegen.")
+            return
+        if self._start_time_input.time() < TIME_START or self._end_time_input.time() > TIME_END:
+            QMessageBox.warning(
+                self,
+                "Außerhalb des Tagesfensters",
+                f"Zeitslots müssen zwischen {TIME_START.toString('HH:mm')} und "
+                f"{TIME_END.toString('HH:mm')} Uhr liegen.",
+            )
             return
         if self._min_people_input.value() > self._max_people_input.value():
             QMessageBox.warning(

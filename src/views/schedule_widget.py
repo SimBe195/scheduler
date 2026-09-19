@@ -56,6 +56,8 @@ class ScheduleWidget(QWidget):
     assignment_created = Signal(Assignment)
     assignment_edited = Signal(ID, Assignment)
     assignment_deleted = Signal(ID)
+    # A create-drag was made with nobody selected to create it for.
+    employee_required = Signal()
     tasks_reordered = Signal(list)
     assignments_reordered = Signal(list)
 
@@ -120,7 +122,7 @@ class ScheduleWidget(QWidget):
 
         # Set by the owner so a drag preview can be checked against the same
         # rules the commit will face, without this widget knowing them.
-        self._can_place: Callable[[ID, Assignment], bool] | None = None
+        self._assignment_error: Callable[[ID | None, Assignment], str | None] | None = None
 
         self._scroll_area: QScrollArea | None = None
         self._auto_scroll_margin = 20
@@ -205,9 +207,9 @@ class ScheduleWidget(QWidget):
             event.accept()
             return
 
-        # Empty grid: paint a new assignment for the selected employee.
-        if self._current_employee_id == -1:
-            return
+        # Empty grid: paint a new assignment for the selected employee. The
+        # drag starts even with nobody selected, so a real drag gesture can be
+        # answered with an explanation rather than silence.
         row = int(pos.y() / self.row_height)
         if row < len(self._row_task_ids):
             self._drag_mode = DragMode.CREATE
@@ -327,15 +329,16 @@ class ScheduleWidget(QWidget):
         self.tasks_reordered.emit(self._task_order.copy())
 
     def _commit_create(self, pos: QPoint) -> None:
-        if self._current_employee_id == -1:
-            return
-
         dragged_timespan = self._dragged_timespan(pos)
         if dragged_timespan is None:
             return
 
         cropped_timespan = self._crop_to_task_timespan(timespan=dragged_timespan, task=self._tasks[self._drag_task_id])
         if cropped_timespan is None:
+            return
+
+        if self._current_employee_id == -1:
+            self.employee_required.emit()
             return
 
         self.assignment_created.emit(
@@ -365,9 +368,6 @@ class ScheduleWidget(QWidget):
         create_action = menu.addAction("Zuteilen")
         edit_action = menu.addAction("Bearbeiten")
         delete_action = menu.addAction("Löschen")
-
-        if self._current_employee_id == -1:
-            create_action.setEnabled(False)
 
         assignment_id = self._assignment_at_point(event.pos())
         if assignment_id is None:
@@ -404,28 +404,52 @@ class ScheduleWidget(QWidget):
         event.accept()
 
     def _open_create_dialog(self, task_id: ID, slot: Timespan) -> None:
-        if self._current_employee_id == -1:
+        if not self._employees:
+            self.employee_required.emit()
             return
 
         task = self._tasks[task_id]
         dialog = EditAssignmentDialog(
-            employee_name=self._employees[self._current_employee_id].name,
+            employees=self._employee_entries(),
             task_name=task.name,
             slot=slot,
             start=slot.start,
             end=slot.end,
+            employee_id=self._current_employee_id if self._current_employee_id != -1 else None,
+            assignment_error=self._dialog_validator(task_id, None),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
+        employee_id = dialog.get_employee_id()
+        if employee_id is None:
+            return
+
         self.assignment_created.emit(
             Assignment(
-                employee_id=self._current_employee_id,
+                employee_id=employee_id,
                 task_id=task_id,
                 timespan=dialog.get_timespan(),
                 note=dialog.get_note(),
             )
         )
+
+    def _dialog_validator(self, task_id: ID, assignment_id: ID | None) -> "Callable[[ID, Timespan], str | None] | None":
+        """A check the dialog can run before it closes."""
+        if self._assignment_error is None:
+            return None
+
+        def validate(employee_id: ID, timespan: Timespan) -> str | None:
+            assert self._assignment_error is not None
+            return self._assignment_error(
+                assignment_id,
+                Assignment(employee_id=employee_id, task_id=task_id, timespan=timespan),
+            )
+
+        return validate
+
+    def _employee_entries(self) -> list[tuple[ID, Employee]]:
+        return list(self._employees.items())
 
     def _open_edit_dialog(self, assignment_id: ID) -> None:
         assignment = self._assignments[assignment_id]
@@ -436,14 +460,20 @@ class ScheduleWidget(QWidget):
             return
 
         dialog = EditAssignmentDialog(
-            employee_name=self._employees[assignment.employee_id].name,
+            employees=self._employee_entries(),
             task_name=task.name,
             slot=slot,
             start=assignment.timespan.start,
             end=assignment.timespan.end,
+            employee_id=assignment.employee_id,
             note=assignment.note,
+            assignment_error=self._dialog_validator(assignment.task_id, assignment_id),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        employee_id = dialog.get_employee_id()
+        if employee_id is None:
             return
 
         # One signal, so the model can validate the change and keep the old
@@ -451,7 +481,7 @@ class ScheduleWidget(QWidget):
         self.assignment_edited.emit(
             assignment_id,
             Assignment(
-                employee_id=assignment.employee_id,
+                employee_id=employee_id,
                 task_id=assignment.task_id,
                 timespan=dialog.get_timespan(),
                 note=dialog.get_note(),
@@ -579,16 +609,19 @@ class ScheduleWidget(QWidget):
         assignment = self._assignments.get(self._drag_assignment_id)
         if assignment is None:
             return False
-        if self._can_place is None:
+        if self._assignment_error is None:
             return True
-        return self._can_place(
-            self._drag_assignment_id,
-            Assignment(
-                employee_id=assignment.employee_id,
-                task_id=assignment.task_id,
-                timespan=candidate,
-                note=assignment.note,
-            ),
+        return (
+            self._assignment_error(
+                self._drag_assignment_id,
+                Assignment(
+                    employee_id=assignment.employee_id,
+                    task_id=assignment.task_id,
+                    timespan=candidate,
+                    note=assignment.note,
+                ),
+            )
+            is None
         )
 
     def _commit_assignment_drag(self) -> None:
@@ -872,13 +905,15 @@ class ScheduleWidget(QWidget):
             self._update_geometry()
             self.update()
 
-    def set_placement_validator(self, can_place: Callable[[ID, Assignment], bool] | None) -> None:
-        """Supply the check used to colour a drag preview.
+    def set_placement_validator(self, assignment_error: Callable[[ID | None, Assignment], str | None] | None) -> None:
+        """Supply the check used to colour a drag preview and to explain a
+        refused dialog.
 
-        Called with (assignment_id, candidate) while a bar is being dragged.
-        Keeping it a callback means the placement rules stay in the model.
+        Called with (assignment_id or None for a new one, candidate) and
+        returns the reason it cannot be placed, or None. Keeping it a callback
+        means the placement rules stay in the model.
         """
-        self._can_place = can_place
+        self._assignment_error = assignment_error
 
     @property
     def grid_width(self) -> int:

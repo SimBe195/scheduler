@@ -10,6 +10,7 @@ from ..employee import Employee
 from ..task import Task
 from ..types import ID, Weekday
 from ..views.time_header_widget import TimeHeaderWidget
+from .employee_indicator import EmployeeIndicator
 from .schedule_widget import ScheduleWidget
 
 
@@ -20,12 +21,21 @@ class DaySelectionPanel(QWidget):
     assignment_deleted = Signal(Weekday, ID)
     tasks_reordered = Signal(Weekday, list)
     assignments_reordered = Signal(Weekday, list)
+    employee_required = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
 
         self._layout = QVBoxLayout()
         self.setLayout(self._layout)
+
+        # Directly above the grid, so the assigning mode is visible where the
+        # assigning happens.
+        self._employee_indicator = EmployeeIndicator()
+        self._layout.addWidget(self._employee_indicator)
+
+        self._employees: dict[ID, Employee] = {}
+        self._current_employee_id: ID = -1
 
         self._tabs = QTabWidget(self)
         # A wide floor here would freeze the surrounding splitters; the
@@ -46,6 +56,7 @@ class DaySelectionPanel(QWidget):
             schedule_view.assignment_deleted.connect(self._on_assignment_deleted)
             schedule_view.tasks_reordered.connect(self._on_tasks_reordered)
             schedule_view.assignments_reordered.connect(self._on_assignments_reordered)
+            schedule_view.employee_required.connect(self.employee_required)
 
             schedule_scroll_area = QScrollArea()
             schedule_scroll_area.setWidgetResizable(True)
@@ -88,18 +99,25 @@ class DaySelectionPanel(QWidget):
     def _on_assignments_reordered(self, assignment_order: list[ID]) -> None:
         self.assignments_reordered.emit(self.get_current_day(), assignment_order)
 
-    def set_placement_validator(self, can_place: Callable[[Weekday, ID, Assignment], bool]) -> None:
+    def set_placement_validator(self, assignment_error: Callable[[Weekday, ID | None, Assignment], str | None]) -> None:
         """Give each day's grid a validity check bound to that weekday."""
         for weekday, view in self._schedule_views.items():
-            view.set_placement_validator(partial(can_place, weekday))
+            view.set_placement_validator(partial(assignment_error, weekday))
 
     def set_current_employee(self, employee_id: ID) -> None:
+        self._current_employee_id = employee_id
         for view in self._schedule_views.values():
             view.set_current_employee_id(employee_id)
+        self._update_indicator()
+
+    def _update_indicator(self) -> None:
+        self._employee_indicator.set_employee(self._employees.get(self._current_employee_id))
 
     def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
+        self._employees = dict(employees)
         for weekday in Weekday:
             self._schedule_views[weekday].set_employees(employees, update=update)
+        self._update_indicator()
 
     def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
         self._schedule_views[weekday].set_tasks(tasks, update=update)

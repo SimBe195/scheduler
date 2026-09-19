@@ -183,7 +183,8 @@ class MainWindow(QMainWindow):
         self._day_selection_panel.assignment_deleted.connect(self._on_assignment_deleted)
         self._day_selection_panel.tasks_reordered.connect(self._on_tasks_reordered)
         self._day_selection_panel.assignments_reordered.connect(self._on_assignments_reordered)
-        self._day_selection_panel.set_placement_validator(self._can_place_assignment)
+        self._day_selection_panel.employee_required.connect(self._on_employee_required)
+        self._day_selection_panel.set_placement_validator(self._assignment_error)
 
         self._employee_panel.employee_selected.connect(self._on_employee_selection_changed)
         self._employee_panel.employee_created.connect(self._on_employee_created)
@@ -355,10 +356,17 @@ class MainWindow(QMainWindow):
         self._schedule_model.remove_assignment(weekday, assignment_id)
         self._refresh(weekday=weekday, dirty=True)
 
-    def _can_place_assignment(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> bool:
+    def _on_employee_required(self) -> None:
+        QMessageBox.warning(
+            self,
+            "Kein Mitarbeiter ausgewählt",
+            "Bitte links einen Mitarbeiter auswählen oder anlegen, bevor eine Zuteilung angelegt wird.",
+        )
+
+    def _assignment_error(self, weekday: Weekday, assignment_id: ID | None, assignment: Assignment) -> str | None:
         # Looked up through self._schedule_model on every call, so it keeps
         # working after a file open swaps the model.
-        return self._schedule_model.can_replace_assignment(weekday, assignment_id, assignment)
+        return self._schedule_model.assignment_error(weekday, assignment, assignment_id)
 
     def _on_assignments_reordered(self, weekday: Weekday, assignment_order: list[ID]) -> None:
         self._schedule_model.set_assignment_order(weekday, assignment_order)

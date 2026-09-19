@@ -309,7 +309,7 @@ class TestInvalidDrops:
     def guarded(self) -> Grid:
         grid = build_grid([(0, assignment_at(0, "09:00", "12:00"))])
         blocked = Timespan(time("13:00"), time("14:00"))
-        grid.widget.set_placement_validator(lambda i, a: not a.timespan.overlaps(blocked))
+        grid.widget.set_placement_validator(lambda i, a: "Zeitraum belegt" if a.timespan.overlaps(blocked) else None)
         return grid
 
     def test_the_preview_reports_invalid_while_dragging(self, guarded):
@@ -358,7 +358,7 @@ class TestDragThreshold:
         assert grid.widget._drag_origin_timespan is None
 
     def test_the_drag_state_is_cleared_after_an_invalid_drop(self, grid):
-        grid.widget.set_placement_validator(lambda i, a: False)
+        grid.widget.set_placement_validator(lambda i, a: "nicht möglich")
         drag(grid.widget, grid.body(0), grid.shifted(grid.body(0), minutes=60))
 
         assert grid.widget._drag_mode is DragMode.NONE
@@ -425,7 +425,7 @@ class TestAgainstTheRealModel:
             max_people=1,
         )
         grid.widget.set_placement_validator(
-            lambda assignment_id, a: model.can_replace_assignment(Weekday.MONDAY, assignment_id, a)
+            lambda assignment_id, a: model.assignment_error(Weekday.MONDAY, a, assignment_id)
         )
         edits = []
         grid.widget.assignment_edited.connect(lambda i, a: edits.append(a))
@@ -441,7 +441,7 @@ class TestAgainstTheRealModel:
             max_people=1,
         )
         grid.widget.set_placement_validator(
-            lambda assignment_id, a: model.can_replace_assignment(Weekday.MONDAY, assignment_id, a)
+            lambda assignment_id, a: model.assignment_error(Weekday.MONDAY, a, assignment_id)
         )
         edits = []
         grid.widget.assignment_edited.connect(lambda i, a: edits.append(a))
@@ -458,7 +458,7 @@ class TestAgainstTheRealModel:
             max_people=1,
         )
         grid.widget.set_placement_validator(
-            lambda assignment_id, a: model.can_replace_assignment(Weekday.MONDAY, assignment_id, a)
+            lambda assignment_id, a: model.assignment_error(Weekday.MONDAY, a, assignment_id)
         )
         edits = []
         grid.widget.assignment_edited.connect(lambda i, a: edits.append(a))

@@ -5,6 +5,7 @@ from PySide6.QtGui import QFont, QResizeEvent, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
+    QLabel,
     QListWidget,
     QListWidgetItem,
     QMenu,
@@ -19,6 +20,7 @@ from ..employee import Employee
 from ..types import ID
 from .collapsible import COLLAPSE_LEFT, EXPAND_RIGHT, ElidingLabel, VerticalLabel, make_toggle_button
 from .confirm_dialog import confirm
+from .employee_indicator import badge_stylesheet, employee_badge_text
 from .employee_item_widget import EmployeeItemWidget
 from .new_employee_dialog import NewEmployeeDialog
 
@@ -116,6 +118,8 @@ class EmployeePanel(QWidget):
         self._employees: dict[ID, Employee] = {}
         self._suppress_reorder_signal = False
 
+        self._update_rail_badge()
+
     @override
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -167,11 +171,34 @@ class EmployeePanel(QWidget):
         self._expand_button.clicked.connect(lambda: self.set_collapsed(False))
         layout.addWidget(self._expand_button, alignment=Qt.AlignmentFlag.AlignHCenter)
 
+        # Keeps the selection visible even with the panel out of the way.
+        self._rail_badge = QLabel()
+        self._rail_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self._rail_badge, alignment=Qt.AlignmentFlag.AlignHCenter)
+
         self._rail_label = VerticalLabel("Mitarbeiter")
         layout.addWidget(self._rail_label, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         layout.addStretch(1)
         return rail
+
+    def _update_rail_badge(self) -> None:
+        employee = self.selected_employee()
+        if employee is None:
+            self._rail_badge.setText("–")
+            self._rail_badge.setStyleSheet("")
+            self._rail_badge.setToolTip("Kein Mitarbeiter ausgewählt")
+            return
+
+        self._rail_badge.setText(employee_badge_text(employee))
+        self._rail_badge.setStyleSheet(badge_stylesheet(employee.color))
+        self._rail_badge.setToolTip(employee.name)
+
+    def selected_employee(self) -> Employee | None:
+        item = self._employee_list.currentItem()
+        if item is None:
+            return None
+        return self._employees.get(item.data(Qt.ItemDataRole.UserRole))
 
     def is_collapsed(self) -> bool:
         return self._collapsed
@@ -220,6 +247,7 @@ class EmployeePanel(QWidget):
                 self._employee_list.setCurrentItem(item)
         self._suppress_reorder_signal = False
         self._sync_item_widths()
+        self._update_rail_badge()
 
     def _on_rows_moved(self, *_) -> None:
         if self._suppress_reorder_signal:
@@ -244,6 +272,7 @@ class EmployeePanel(QWidget):
             current_employee_id = -1
         else:
             current_employee_id = current.data(Qt.ItemDataRole.UserRole)
+        self._update_rail_badge()
         self.employee_selected.emit(current_employee_id)
 
     def _on_create(self) -> None:
