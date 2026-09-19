@@ -2,7 +2,7 @@ from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtCore import QSize, Signal
-from PySide6.QtGui import Qt
+from PySide6.QtGui import QKeySequence, QShortcut, Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
 from ..assignment import Assignment
@@ -75,8 +75,21 @@ class DaySelectionPanel(QWidget):
             self._tabs.addTab(tab, weekday.value)
             self._schedule_views[weekday] = schedule_view
 
+        self._setup_shortcuts()
+
         self._tabs.setCurrentIndex(0)
         self._tabs.currentChanged.connect(self._on_current_changed)
+
+    def _setup_shortcuts(self) -> None:
+        """Ctrl+1..5 jump straight to a weekday."""
+        self._day_shortcuts = []
+        for index, weekday in enumerate(Weekday):
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{index + 1}"), self)
+            shortcut.activated.connect(partial(self.show_day, weekday))
+            self._day_shortcuts.append(shortcut)
+
+    def show_day(self, weekday: Weekday) -> None:
+        self._tabs.setCurrentIndex(list(Weekday).index(weekday))
 
     def get_current_day(self) -> Weekday:
         return list(Weekday)[self._tabs.currentIndex()]

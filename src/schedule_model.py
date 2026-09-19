@@ -301,6 +301,48 @@ class ScheduleModel:
         """Whether replace_assignment would succeed, without doing it."""
         return self.assignment_error(weekday, assignment, assignment_id) is None
 
+    def copy_day(self, source: Weekday, targets: list[Weekday]) -> int:
+        """Replace each target day with a copy of the source day.
+
+        Tasks belong to a day, so the copy has to bring them along and remap
+        the assignments onto the new task ids. Replacing wholesale rather than
+        merging keeps the result predictable: the target ends up looking
+        exactly like the source. Undo covers a mistake.
+
+        Returns the number of assignments copied.
+        """
+        source_schedule = self.get_daily_schedule(weekday=source)
+        copied = 0
+
+        for target in targets:
+            if target is source:
+                continue
+
+            daily_schedule = self.get_daily_schedule(weekday=target)
+            daily_schedule.clear()
+
+            task_id_map: dict[ID, ID] = {}
+            for task_id, task in source_schedule.task_manager.all():
+                # Deep copy: slots are mutable dataclasses, and a shared one
+                # would let an edit on one day change another.
+                slots = [GroupTimespan(s.start, s.end, s.min_people, s.max_people) for s in task.slots]
+                task_id_map[task_id] = daily_schedule.task_manager.add(Task(name=task.name, slots=slots))
+
+            for _, assignment in source_schedule.assignment_manager.all():
+                copy = Assignment(
+                    employee_id=assignment.employee_id,
+                    task_id=task_id_map[assignment.task_id],
+                    timespan=Timespan(assignment.timespan.start, assignment.timespan.end),
+                    note=assignment.note,
+                )
+                try:
+                    daily_schedule.add_assignment(copy, employee_manager=self.employee_manager)
+                except AssignmentFailedException:
+                    continue
+                copied += 1
+
+        return copied
+
     def set_assignment_order(self, weekday: Weekday, order: list[ID]) -> None:
         """Reorder the day's assignments.
 

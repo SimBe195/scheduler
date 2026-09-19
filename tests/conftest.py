@@ -34,6 +34,27 @@ def _require_qt_app(qt_app):
     return qt_app
 
 
+@pytest.fixture(autouse=True)
+def _isolated_settings(tmp_path, monkeypatch, qt_app):
+    """Never let a test write to the real user configuration.
+
+    MainWindow remembers recently opened files and the export dialog remembers
+    its selection, both through QSettings.
+    """
+    from PySide6.QtCore import QSettings
+
+    from src.views.employee_export_dialog import EmployeeExportDialog
+    from src.views.main_window import MainWindow
+
+    path = str(tmp_path / "settings.ini")
+
+    def settings() -> QSettings:
+        return QSettings(path, QSettings.Format.IniFormat)
+
+    monkeypatch.setattr(EmployeeExportDialog, "_settings", classmethod(lambda cls: settings()))
+    monkeypatch.setattr(MainWindow, "_settings", staticmethod(settings))
+
+
 def time(text: str) -> QTime:
     hours, minutes = text.split(":")
     return QTime(int(hours), int(minutes))
@@ -57,6 +78,17 @@ def task(name: str = "Kasse", slots: list[GroupTimespan] | None = None) -> Task:
 
 def assignment(employee_id: int, task_id: int, start: str, end: str, note: str = "") -> Assignment:
     return Assignment(employee_id=employee_id, task_id=task_id, timespan=span(start, end), note=note)
+
+
+def sample_model() -> ScheduleModel:
+    """Two employees and a Monday task with an assignment each."""
+    schedule_model = ScheduleModel()
+    schedule_model.add_employee(employee("Anna"))
+    schedule_model.add_employee(employee("Ben"))
+    schedule_model.add_task(Weekday.MONDAY, task("Kasse", [slot("08:00", "16:00", 0, 3)]))
+    schedule_model.add_assignment(Weekday.MONDAY, assignment(0, 0, "09:00", "12:00"))
+    schedule_model.add_assignment(Weekday.MONDAY, assignment(1, 0, "12:00", "15:00"))
+    return schedule_model
 
 
 @pytest.fixture

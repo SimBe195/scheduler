@@ -8,6 +8,7 @@ from PySide6.QtGui import (
     QContextMenuEvent,
     QFont,
     QFontMetrics,
+    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -71,6 +72,8 @@ class ScheduleWidget(QWidget):
         # Without this, mouseMoveEvent only arrives while a button is held, so
         # the cursor could not change until after a click.
         self.setMouseTracking(True)
+        # Needed to receive key presses; a click anywhere in the grid focuses it.
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         self._font = QFont()
         self._font_metrics = QFontMetrics(self._font)
@@ -114,6 +117,7 @@ class ScheduleWidget(QWidget):
         self._drag_passed_threshold = False
         self._drag_current_pos = QPoint(0, 0)
         self._applied_cursor: Qt.CursorShape | None = None
+        self._hovered_assignment_id: ID | None = None
 
         # REORDER_TASK
         self._reorder_task_id: ID = 0
@@ -224,6 +228,7 @@ class ScheduleWidget(QWidget):
 
         if self._drag_mode is DragMode.NONE:
             self._apply_cursor(pos)
+            self._hovered_assignment_id = self._assignment_at_point(pos)
             return
 
         self._drag_current_pos = pos
@@ -351,6 +356,7 @@ class ScheduleWidget(QWidget):
 
     @override
     def leaveEvent(self, event) -> None:
+        self._hovered_assignment_id = None
         if self._drag_mode is DragMode.NONE:
             self._reset_cursor()
         super().leaveEvent(event)
@@ -392,6 +398,21 @@ class ScheduleWidget(QWidget):
             return
 
         event.ignore()
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.delete_hovered_assignment():
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def delete_hovered_assignment(self) -> bool:
+        """Delete the bar under the pointer. Returns whether there was one."""
+        assignment_id = self._hovered_assignment_id
+        if assignment_id is None or assignment_id not in self._assignments:
+            return False
+        self.assignment_deleted.emit(assignment_id)
+        return True
 
     @override
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:

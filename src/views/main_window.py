@@ -1,10 +1,12 @@
 import json
 import os
 import tempfile
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QMetaObject, QRect, Qt
+from PySide6.QtCore import QMetaObject, QRect, QSettings, Qt
 from PySide6.QtGui import (
     QCloseEvent,
     QFont,
@@ -29,10 +31,12 @@ from PySide6.QtWidgets import (
 
 from ..assignment import Assignment
 from ..employee import Employee
+from ..history import SnapshotHistory
 from ..io.export_pdf import export_employee_overviews_to_pdf, export_schedule_to_pdf
 from ..io.serialize import (
     LoadReport,
     ScheduleFileError,
+    dict_to_schedule_model,
     load_schedule_model,
     schedule_model_to_dict,
 )
@@ -40,6 +44,7 @@ from ..schedule_model import AssignmentFailedException, ScheduleModel
 from ..types import ID, Weekday
 from ..views.assignment_cleanup_dialog import AssignmentCleanupDialog
 from ..views.confirm_dialog import confirm
+from ..views.copy_day_dialog import CopyDayDialog
 from ..views.day_selection_panel import DaySelectionPanel
 from ..views.employee_export_dialog import EmployeeExportDialog
 from ..views.employee_overview_dialog import EmployeeOverviewDialog
@@ -51,6 +56,7 @@ from .warning_panel import WarningPanel
 WIDTH = 1368
 HEIGHT = 862
 EMPLOYEE_PANEL_WIDTH = 250
+MAX_RECENT_FILES = 8
 WARNING_PANEL_HEIGHT = 240
 
 
@@ -64,7 +70,9 @@ class MainWindow(QMainWindow):
 
         self._current_path: Path | None = None
         self._dirty = False
+        self._history = SnapshotHistory()
         self._setup_file_menu()
+        self._setup_edit_menu()
 
         self._connect_signals()
 
@@ -141,11 +149,60 @@ class MainWindow(QMainWindow):
         self._act_save_as = file_menu.addAction("Speichern unter...")
         self._act_save_as.setShortcut(QKeySequence.SaveAs)  # type: ignore
         file_menu.addSeparator()
+        self._recent_menu = file_menu.addMenu("Zuletzt geöffnet")
+        self._rebuild_recent_menu()
+
+        file_menu.addSeparator()
         self._act_export_pdf = file_menu.addAction("Gesamtübersicht exportieren")
         self._act_export_employee_pdf = file_menu.addAction("Mitarbeiter-Übersichten exportieren")
         file_menu.addSeparator()
         self._act_quit = file_menu.addAction("Beenden")
         self._act_quit.setShortcut(QKeySequence.Quit)  # type: ignore
+
+    @staticmethod
+    def _settings() -> QSettings:
+        return QSettings("Zeitplaner", "Zeitplan Manager")
+
+    def _recent_files(self) -> list[Path]:
+        """Remembered paths that still exist, newest first."""
+        raw = self._settings().value("recent_files", [], list)
+        if not isinstance(raw, list):
+            return []
+        paths = []
+        for entry in raw:
+            try:
+                path = Path(str(entry))
+            except (TypeError, ValueError):
+                continue
+            if path.exists() and path not in paths:
+                paths.append(path)
+        return paths[:MAX_RECENT_FILES]
+
+    def _remember_recent_file(self, path: Path) -> None:
+        paths = [path] + [other for other in self._recent_files() if other != path]
+        self._settings().setValue("recent_files", [str(p) for p in paths[:MAX_RECENT_FILES]])
+        self._rebuild_recent_menu()
+
+    def _rebuild_recent_menu(self) -> None:
+        self._recent_menu.clear()
+        paths = self._recent_files()
+        self._recent_menu.setEnabled(bool(paths))
+        for path in paths:
+            action = self._recent_menu.addAction(path.name)
+            action.setToolTip(str(path))
+            action.triggered.connect(partial(self._open_path, path))
+
+    def _setup_edit_menu(self) -> None:
+        edit_menu = self._menubar.addMenu("&Bearbeiten")
+        self._act_undo = edit_menu.addAction("Rückgängig")
+        self._act_undo.setShortcut(QKeySequence.StandardKey.Undo)
+        self._act_redo = edit_menu.addAction("Wiederherstellen")
+        self._act_redo.setShortcut(QKeySequence.StandardKey.Redo)
+        self._act_undo.setEnabled(False)
+        self._act_redo.setEnabled(False)
+
+        edit_menu.addSeparator()
+        self._act_copy_day = edit_menu.addAction("Tag kopieren...")
 
     def _setup_top_panel(self) -> None:
         self._top_layout = QHBoxLayout()
@@ -203,6 +260,10 @@ class MainWindow(QMainWindow):
         self._act_export_employee_pdf.triggered.connect(self._on_export_employee_pdf)
         self._act_quit.triggered.connect(self.close)
 
+        self._act_undo.triggered.connect(self._on_undo)
+        self._act_redo.triggered.connect(self._on_redo)
+        self._act_copy_day.triggered.connect(self._on_copy_day)
+
         self._create_task_button.clicked.connect(self._on_task_created)
         self._edit_task_button.clicked.connect(self._on_task_edited)
         self._remove_task_button.clicked.connect(self._on_task_removed)
@@ -234,6 +295,37 @@ class MainWindow(QMainWindow):
         splitter.setSizes(sizes)
         # A rail has nothing to resize, so the handle would only mislead.
         splitter.handle(1).setEnabled(not collapsed)
+
+    @contextmanager
+    def _undoable(self):
+        """Record the state before an edit, if the edit changes anything.
+
+        Comparing before and after keeps cancelled dialogs and rejected
+        assignments out of the history, so Ctrl+Z always does something
+        visible.
+        """
+        before = schedule_model_to_dict(self._schedule_model)
+        yield
+        if schedule_model_to_dict(self._schedule_model) != before:
+            self._history.push(before)
+            self._update_history_actions()
+
+    def _update_history_actions(self) -> None:
+        self._act_undo.setEnabled(self._history.can_undo)
+        self._act_redo.setEnabled(self._history.can_redo)
+
+    def _restore(self, snapshot: dict | None) -> None:
+        if snapshot is None:
+            return
+        dict_to_schedule_model(snapshot, self._schedule_model)
+        self._refresh(dirty=True)
+        self._update_history_actions()
+
+    def _on_undo(self) -> None:
+        self._restore(self._history.undo(schedule_model_to_dict(self._schedule_model)))
+
+    def _on_redo(self) -> None:
+        self._restore(self._history.redo(schedule_model_to_dict(self._schedule_model)))
 
     def _set_dirty(self, dirty: bool) -> None:
         self._dirty = dirty
@@ -291,6 +383,7 @@ class MainWindow(QMainWindow):
                 tmp_path.unlink(missing_ok=True)
 
         self._set_dirty(False)
+        self._remember_recent_file(path)
         return True
 
     def _refresh_employee_panel(self) -> None:
@@ -336,25 +429,28 @@ class MainWindow(QMainWindow):
         self._day_selection_panel.set_current_employee(employee_id)
 
     def _on_assignment_created(self, weekday: Weekday, assignment: Assignment) -> None:
-        try:
-            self._schedule_model.add_assignment(weekday, assignment)
-            self._refresh(weekday=weekday, dirty=True)
-        except AssignmentFailedException as e:
-            QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
-            self._refresh(weekday=weekday)
+        with self._undoable():
+            try:
+                self._schedule_model.add_assignment(weekday, assignment)
+                self._refresh(weekday=weekday, dirty=True)
+            except AssignmentFailedException as e:
+                QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
+                self._refresh(weekday=weekday)
 
     def _on_assignment_edited(self, weekday: Weekday, assignment_id: ID, assignment: Assignment) -> None:
-        try:
-            self._schedule_model.replace_assignment(weekday, assignment_id, assignment)
-            self._refresh(weekday=weekday, dirty=True)
-        except AssignmentFailedException as e:
-            # The original assignment is untouched, so nothing was lost.
-            QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
-            self._refresh(weekday=weekday)
+        with self._undoable():
+            try:
+                self._schedule_model.replace_assignment(weekday, assignment_id, assignment)
+                self._refresh(weekday=weekday, dirty=True)
+            except AssignmentFailedException as e:
+                # The original assignment is untouched, so nothing was lost.
+                QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
+                self._refresh(weekday=weekday)
 
     def _on_assignment_deleted(self, weekday: Weekday, assignment_id: ID) -> None:
-        self._schedule_model.remove_assignment(weekday, assignment_id)
-        self._refresh(weekday=weekday, dirty=True)
+        with self._undoable():
+            self._schedule_model.remove_assignment(weekday, assignment_id)
+            self._refresh(weekday=weekday, dirty=True)
 
     def _on_employee_required(self) -> None:
         QMessageBox.warning(
@@ -369,103 +465,113 @@ class MainWindow(QMainWindow):
         return self._schedule_model.assignment_error(weekday, assignment, assignment_id)
 
     def _on_assignments_reordered(self, weekday: Weekday, assignment_order: list[ID]) -> None:
-        self._schedule_model.set_assignment_order(weekday, assignment_order)
-        self._refresh(weekday=weekday, dirty=True)
+        with self._undoable():
+            self._schedule_model.set_assignment_order(weekday, assignment_order)
+            self._refresh(weekday=weekday, dirty=True)
 
     def _on_tasks_reordered(self, weekday: Weekday, task_order: list[ID]) -> None:
-        self._schedule_model.set_task_order(weekday, task_order)
-        self._refresh(weekday=weekday, dirty=True)
+        with self._undoable():
+            self._schedule_model.set_task_order(weekday, task_order)
+            self._refresh(weekday=weekday, dirty=True)
 
     def _on_employee_edited(self, employee_id: ID, employee: Employee) -> None:
-        self._schedule_model.set_employee(employee_id, employee)
-        self._refresh(dirty=True)
+        with self._undoable():
+            self._schedule_model.set_employee(employee_id, employee)
+            self._refresh(dirty=True)
 
     def _on_employee_removed(self, employee_id: ID) -> None:
-        self._schedule_model.remove_employee(employee_id)
-        self._refresh(dirty=True)
+        with self._undoable():
+            self._schedule_model.remove_employee(employee_id)
+            self._refresh(dirty=True)
 
     def _on_employees_reordered(self, order: list[ID]) -> None:
-        self._schedule_model.set_employee_order(order)
-        self._refresh(dirty=True)
+        with self._undoable():
+            self._schedule_model.set_employee_order(order)
+            self._refresh(dirty=True)
 
     def _on_employee_created(self, employee: Employee) -> None:
-        self._schedule_model.add_employee(employee)
-        self._refresh(dirty=True)
+        with self._undoable():
+            self._schedule_model.add_employee(employee)
+            self._refresh(dirty=True)
 
     def _on_employee_overview(self, employee_id: ID) -> None:
         EmployeeOverviewDialog(schedule_model=self._schedule_model, employee_id=employee_id, parent=self).exec()
 
     def _on_task_created(self) -> None:
-        current_day = self._day_selection_panel.get_current_day()
+        with self._undoable():
+            current_day = self._day_selection_panel.get_current_day()
 
-        dialog = TaskEntryDialog()
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._schedule_model.add_task(weekday=current_day, task=dialog.get_task())
-            self._refresh(weekday=current_day, dirty=True)
+            dialog = TaskEntryDialog()
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self._schedule_model.add_task(weekday=current_day, task=dialog.get_task())
+                self._refresh(weekday=current_day, dirty=True)
 
     def _on_task_edited(self) -> None:
-        current_day = self._day_selection_panel.get_current_day()
-        daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
+        with self._undoable():
+            current_day = self._day_selection_panel.get_current_day()
+            daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
 
-        task_id = pick_task(tasks=daily_schedule.task_manager.all())
+            task_id = pick_task(tasks=daily_schedule.task_manager.all())
 
-        if task_id is None:
-            return
+            if task_id is None:
+                return
 
-        task = daily_schedule.task_manager.get(task_id)
+            task = daily_schedule.task_manager.get(task_id)
 
-        dialog = TaskEntryDialog(task=task)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+            dialog = TaskEntryDialog(task=task)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
 
-        dropped = daily_schedule.edit_task(task_id, dialog.get_task())
+            dropped = daily_schedule.edit_task(task_id, dialog.get_task())
 
-        self._refresh(weekday=current_day, dirty=True)
-
-        if dropped:
-            QMessageBox.information(
-                self,
-                "Zuteilungen angepasst",
-                f"{dropped} Zuteilung(en) passten nicht mehr in die geänderten Slots und wurden entfernt.",
-            )
-
-    def _on_task_removed(self) -> None:
-        current_day = self._day_selection_panel.get_current_day()
-        daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
-
-        task_id = pick_task(tasks=daily_schedule.task_manager.all())
-        if task_id is None:
-            return
-
-        if confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'):
-            daily_schedule.remove_task(task_id)
             self._refresh(weekday=current_day, dirty=True)
 
+            if dropped:
+                QMessageBox.information(
+                    self,
+                    "Zuteilungen angepasst",
+                    f"{dropped} Zuteilung(en) passten nicht mehr in die geänderten Slots und wurden entfernt.",
+                )
+
+    def _on_task_removed(self) -> None:
+        with self._undoable():
+            current_day = self._day_selection_panel.get_current_day()
+            daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
+
+            task_id = pick_task(tasks=daily_schedule.task_manager.all())
+            if task_id is None:
+                return
+
+            if confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'):
+                daily_schedule.remove_task(task_id)
+                self._refresh(weekday=current_day, dirty=True)
+
     def _on_assignments_cleanup(self) -> None:
-        dialog = AssignmentCleanupDialog(employees=self._schedule_model.all_employees(), parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+        with self._undoable():
+            dialog = AssignmentCleanupDialog(employees=self._schedule_model.all_employees(), parent=self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
 
-        employee_ids = dialog.selected_employee_ids()
-        weekdays = dialog.selected_weekdays()
-        if not employee_ids or not weekdays:
-            return
+            employee_ids = dialog.selected_employee_ids()
+            weekdays = dialog.selected_weekdays()
+            if not employee_ids or not weekdays:
+                return
 
-        if not confirm(
-            "Zuteilungen der ausgewählten Mitarbeiter an den ausgewählten Tagen wirklich löschen?",
-            self,
-        ):
-            return
+            if not confirm(
+                "Zuteilungen der ausgewählten Mitarbeiter an den ausgewählten Tagen wirklich löschen?",
+                self,
+            ):
+                return
 
-        removed = self._schedule_model.remove_assignments_for_employees(employee_ids, weekdays)
-        if removed:
-            self._refresh(dirty=True)
+            removed = self._schedule_model.remove_assignments_for_employees(employee_ids, weekdays)
+            if removed:
+                self._refresh(dirty=True)
 
-        QMessageBox.information(
-            self,
-            "Zuteilungen gelöscht",
-            f"{removed} Zuteilungen wurden gelöscht.",
-        )
+            QMessageBox.information(
+                self,
+                "Zuteilungen gelöscht",
+                f"{removed} Zuteilungen wurden gelöscht.",
+            )
 
     def _report_load_losses(self, report: LoadReport) -> None:
         if not report.has_losses:
@@ -483,12 +589,37 @@ class MainWindow(QMainWindow):
             f"ungültig und wurden nicht geladen:\n\n{detail}",
         )
 
+    def _on_copy_day(self) -> None:
+        dialog = CopyDayDialog(current_day=self._day_selection_panel.get_current_day(), parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        source, targets = dialog.source_day(), dialog.target_days()
+        if not targets:
+            return
+
+        day_names = ", ".join(weekday.value for weekday in targets)
+        if not confirm(f"{day_names} durch eine Kopie von {source.value} ersetzen?", self):
+            return
+
+        with self._undoable():
+            copied = self._schedule_model.copy_day(source, targets)
+            self._refresh(dirty=True)
+
+        QMessageBox.information(
+            self,
+            "Tag kopiert",
+            f"{copied} Zuteilungen von {source.value} nach {day_names} kopiert.",
+        )
+
     def _on_file_new(self) -> None:
         if not self._maybe_save():
             return
 
         self._schedule_model.clear()
         self._current_path = None
+        self._history.clear()
+        self._update_history_actions()
         self._refresh(dirty=False)
 
     def _on_file_open(self) -> None:
@@ -500,6 +631,10 @@ class MainWindow(QMainWindow):
         if not path:
             return
 
+        self._open_path(Path(path))
+
+    def _open_path(self, path: Path) -> None:
+        """Load a file, leaving the current schedule alone if it cannot be read."""
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -507,11 +642,15 @@ class MainWindow(QMainWindow):
         except (OSError, json.JSONDecodeError, ScheduleFileError) as e:
             # Nothing has been touched yet, so the open schedule survives.
             QMessageBox.critical(self, "Fehler beim Öffnen der Datei", str(e))
+            self._rebuild_recent_menu()
             return
 
         self._schedule_model = schedule_model
-        self._current_path = Path(path)
+        self._current_path = path
+        self._history.clear()
+        self._update_history_actions()
         self._refresh(dirty=False)
+        self._remember_recent_file(path)
         self._report_load_losses(report)
 
     def _on_file_save(self) -> bool:
