@@ -1,5 +1,6 @@
 from typing import override
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QColor, QMouseEvent, Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -26,6 +27,7 @@ from ..warnings import (
     WarningFilter,
     WarningType,
 )
+from .collapsible import COLLAPSE_DOWN, EXPAND_UP, make_toggle_button
 
 _SEVERITY_COLORS = {
     Severity.INFO: QColor(90, 90, 90),
@@ -56,8 +58,12 @@ class FilterMenu(QMenu):
 
 
 class WarningPanel(QWidget):
+    collapsed_changed = Signal(bool)
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+
+        self._collapsed = False
 
         self._all_warnings: list[ScheduleWarning] = []
         self._employees: list[tuple[ID, Employee]] = []
@@ -69,15 +75,13 @@ class WarningPanel(QWidget):
         self._setup_header()
 
         self._warning_list = QListWidget()
-        size_policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        size_policy.setHorizontalStretch(0)
-        size_policy.setVerticalStretch(0)
-        size_policy.setHeightForWidth(self._warning_list.sizePolicy().hasHeightForWidth())
         self._warning_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self._warning_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._warning_list.setSizePolicy(size_policy)
+        # `Maximum` vertically used to cap the list at its size hint, so a
+        # taller panel just grew its own empty space.
+        self._warning_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
-        self._layout.addWidget(self._warning_list)
+        self._layout.addWidget(self._warning_list, 1)
 
         self._rebuild_type_menu()
         self._rebuild_employee_menu()
@@ -121,6 +125,19 @@ class WarningPanel(QWidget):
         self._reset_button.setToolTip("Alle Filter aufheben und wieder alle Warnungen anzeigen")
         self._reset_button.clicked.connect(self.clear_filter)
         header.addWidget(self._reset_button)
+
+        self._collapse_button = make_toggle_button(COLLAPSE_DOWN, "Warnungen ausblenden")
+        self._collapse_button.clicked.connect(lambda: self.set_collapsed(not self._collapsed))
+        header.addWidget(self._collapse_button)
+
+        # Everything that only makes sense with the list on screen.
+        self._filter_widgets = [
+            self._filter_label,
+            self._type_button,
+            self._employee_button,
+            self._weekday_button,
+            self._reset_button,
+        ]
 
     def _make_filter_button(self, text: str, tooltip: str) -> tuple[QToolButton, FilterMenu]:
         button = QToolButton()
@@ -234,6 +251,26 @@ class WarningPanel(QWidget):
         self._all_warnings = list(warnings)
         self._render()
 
+    def is_collapsed(self) -> bool:
+        return self._collapsed
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self._collapsed:
+            return
+        self._collapsed = collapsed
+
+        # The title and the count stay, so a collapsed panel still says how
+        # many warnings are waiting.
+        self._warning_list.setVisible(not collapsed)
+        for widget in self._filter_widgets:
+            widget.setVisible(not collapsed)
+
+        self._collapse_button.setText(EXPAND_UP if collapsed else COLLAPSE_DOWN)
+        self._collapse_button.setToolTip("Warnungen einblenden" if collapsed else "Warnungen ausblenden")
+
+        self.updateGeometry()
+        self.collapsed_changed.emit(collapsed)
+
     def clear_filter(self) -> None:
         self._filter.clear()
         self._refresh_menu_checks()
@@ -279,6 +316,7 @@ class WarningPanel(QWidget):
     def _update_counts(self, visible: int, total: int) -> None:
         self._count_label.setText(f"({visible} von {total})" if self._filter.is_active else f"({total})")
         self._reset_button.setEnabled(self._filter.is_active)
+        self._reset_button.setVisible(not self._collapsed)
 
     def _update_button_labels(self) -> None:
         for button, text, entries, hidden_set in (

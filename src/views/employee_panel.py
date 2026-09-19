@@ -1,10 +1,10 @@
+from typing import override
+
 from PySide6.QtCore import QPoint, QSize, Signal
-from PySide6.QtGui import QFont, Qt
+from PySide6.QtGui import QFont, QResizeEvent, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
-    QLabel,
-    QLayout,
     QListWidget,
     QListWidgetItem,
     QMenu,
@@ -17,9 +17,14 @@ from PySide6.QtWidgets import (
 from ..colors import legible_text_color
 from ..employee import Employee
 from ..types import ID
+from .collapsible import COLLAPSE_LEFT, EXPAND_RIGHT, ElidingLabel, VerticalLabel, make_toggle_button
 from .confirm_dialog import confirm
 from .employee_item_widget import EmployeeItemWidget
 from .new_employee_dialog import NewEmployeeDialog
+
+# Below this list width there is no room for both a name and the hours, so
+# the hours are dropped and the names keep the space.
+COMPACT_BELOW_PX = 200
 
 
 class EmployeePanel(QWidget):
@@ -29,20 +34,27 @@ class EmployeePanel(QWidget):
     employee_selected = Signal(ID)
     show_employee_overview = Signal(ID)
     employees_reordered = Signal(list)
+    collapsed_changed = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._layout = QVBoxLayout()
-        self._layout.setSizeConstraint(QLayout.SizeConstraint.SetMaximumSize)
 
-        self.setLayout(self._layout)
+        self._collapsed = False
+        self._compact = False
+
+        self._outer_layout = QHBoxLayout(self)
+        self._outer_layout.setContentsMargins(0, 0, 0, 0)
+
+        self._content = QWidget()
+        self._layout = QVBoxLayout(self._content)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._outer_layout.addWidget(self._content)
 
         self._header_layout = QHBoxLayout()
-        self._header_layout.setSizeConstraint(QLayout.SizeConstraint.SetMaximumSize)
 
         self._layout.addLayout(self._header_layout)
 
-        self._label = QLabel("Mitarbeiter")
+        self._label = ElidingLabel("Mitarbeiter")
         font = QFont()
         font.setPointSize(16)
         self._label.setFont(font)
@@ -73,12 +85,14 @@ class EmployeePanel(QWidget):
         self._header_layout.addWidget(self._remove_button)
 
         self._employee_list = QListWidget()
-        sizePolicy = QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Expanding)
-        sizePolicy.setHorizontalStretch(0)
-        sizePolicy.setVerticalStretch(0)
-        sizePolicy.setHeightForWidth(self._employee_list.sizePolicy().hasHeightForWidth())
-        self._employee_list.setSizePolicy(sizePolicy)
-        self._employee_list.setMinimumWidth(250)
+        # Expanding in both directions: the list is the panel's content, so it
+        # takes every pixel the panel is given. `Maximum` here used to cap it
+        # at its size hint, leaving a widened panel full of empty margin.
+        self._employee_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._employee_list.setMinimumWidth(120)
+        # Rows are pinned to the viewport width, so nothing should ever
+        # scroll sideways.
+        self._employee_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._employee_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._employee_list.setDragEnabled(True)
         self._employee_list.setAcceptDrops(True)
@@ -89,10 +103,90 @@ class EmployeePanel(QWidget):
         self._employee_list.customContextMenuRequested.connect(self._on_list_context_menu)
         self._employee_list.model().rowsMoved.connect(self._on_rows_moved)
 
-        self._layout.addWidget(self._employee_list)
+        self._collapse_button = make_toggle_button(COLLAPSE_LEFT, "Mitarbeiterliste ausblenden")
+        self._collapse_button.clicked.connect(lambda: self.set_collapsed(True))
+        self._header_layout.addWidget(self._collapse_button)
+
+        self._layout.addWidget(self._employee_list, 1)
+
+        self._rail = self._build_rail()
+        self._outer_layout.addWidget(self._rail)
+        self._rail.hide()
 
         self._employees: dict[ID, Employee] = {}
         self._suppress_reorder_signal = False
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._apply_compact_mode()
+        self._sync_item_widths()
+
+    def _apply_compact_mode(self) -> None:
+        if not hasattr(self, "_employee_list"):
+            return
+        compact = self._employee_list.viewport().width() < COMPACT_BELOW_PX
+        if compact == self._compact:
+            return
+        self._compact = compact
+
+        for index in range(self._employee_list.count()):
+            item = self._employee_list.item(index)
+            widget = self._employee_list.itemWidget(item)
+            if isinstance(widget, EmployeeItemWidget):
+                widget.set_compact(compact)
+                item.setSizeHint(widget.sizeHint())
+
+    def _sync_item_widths(self) -> None:
+        """Pin every row to the viewport width.
+
+        Without this a row keeps the size hint of its full contents, so a long
+        name widens the row instead of being elided inside it.
+        """
+        if not hasattr(self, "_employee_list"):
+            return
+        width = self._employee_list.viewport().width()
+        for index in range(self._employee_list.count()):
+            item = self._employee_list.item(index)
+            widget = self._employee_list.itemWidget(item)
+            if widget is None or item.sizeHint().width() == width:
+                continue
+            item.setSizeHint(QSize(width, widget.sizeHint().height()))
+
+    def is_compact(self) -> bool:
+        return self._compact
+
+    def _build_rail(self) -> QWidget:
+        """The sliver left behind when the panel is collapsed."""
+        rail = QWidget()
+        layout = QVBoxLayout(rail)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+
+        self._expand_button = make_toggle_button(EXPAND_RIGHT, "Mitarbeiterliste einblenden")
+        self._expand_button.clicked.connect(lambda: self.set_collapsed(False))
+        layout.addWidget(self._expand_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+        self._rail_label = VerticalLabel("Mitarbeiter")
+        layout.addWidget(self._rail_label, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+        layout.addStretch(1)
+        return rail
+
+    def is_collapsed(self) -> bool:
+        return self._collapsed
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self._collapsed:
+            return
+        self._collapsed = collapsed
+
+        # The list keeps its 250px minimum, so the content has to be hidden
+        # rather than merely shrunk for the panel to get out of the way.
+        self._content.setVisible(not collapsed)
+        self._rail.setVisible(collapsed)
+        self.updateGeometry()
+        self.collapsed_changed.emit(collapsed)
 
     def set_employees(self, employees: list[tuple[ID, Employee, int]]) -> None:
         current_id_item = self._employee_list.currentItem()
@@ -113,6 +207,7 @@ class EmployeePanel(QWidget):
                 total_minutes=total_minutes,
                 color=employee.color,
                 text_color=legible_text_color(employee.color),
+                compact=self._compact,
             )
 
             item = QListWidgetItem(self._employee_list)
@@ -124,6 +219,7 @@ class EmployeePanel(QWidget):
             if employee_id == current_id:
                 self._employee_list.setCurrentItem(item)
         self._suppress_reorder_signal = False
+        self._sync_item_widths()
 
     def _on_rows_moved(self, *_) -> None:
         if self._suppress_reorder_signal:

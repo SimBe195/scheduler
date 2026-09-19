@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QMetaObject, QRect
+from PySide6.QtCore import QMetaObject, QRect, Qt
 from PySide6.QtGui import (
     QCloseEvent,
     QFont,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSpacerItem,
+    QSplitter,
     QStatusBar,
     QVBoxLayout,
     QWidget,
@@ -49,6 +50,8 @@ from .warning_panel import WarningPanel
 
 WIDTH = 1368
 HEIGHT = 862
+EMPLOYEE_PANEL_WIDTH = 250
+WARNING_PANEL_HEIGHT = 240
 
 
 class MainWindow(QMainWindow):
@@ -78,20 +81,38 @@ class MainWindow(QMainWindow):
 
         self._setup_top_panel()
 
-        self._main_layout = QHBoxLayout()
-        self._verticalLayout.addLayout(self._main_layout)
+        # Splitters rather than plain layouts, so both panels can be dragged
+        # to size. Neither is splitter-collapsible: the panels have their own
+        # collapse buttons, which leave a rail behind instead of nothing.
+        self._main_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._verticalLayout.addWidget(self._main_splitter)
 
         self._employee_panel = EmployeePanel()
-        self._main_layout.addWidget(self._employee_panel)
+        self._main_splitter.addWidget(self._employee_panel)
 
-        self._schedule_layout = QVBoxLayout()
-        self._main_layout.addLayout(self._schedule_layout)
+        self._schedule_splitter = QSplitter(Qt.Orientation.Vertical)
+        self._main_splitter.addWidget(self._schedule_splitter)
 
         self._day_selection_panel = DaySelectionPanel()
-        self._schedule_layout.addWidget(self._day_selection_panel)
+        self._schedule_splitter.addWidget(self._day_selection_panel)
 
         self._warning_panel = WarningPanel()
-        self._schedule_layout.addWidget(self._warning_panel)
+        self._schedule_splitter.addWidget(self._warning_panel)
+
+        # Extra space goes to the schedule, not to the panels around it.
+        self._main_splitter.setStretchFactor(0, 0)
+        self._main_splitter.setStretchFactor(1, 1)
+        self._schedule_splitter.setStretchFactor(0, 1)
+        self._schedule_splitter.setStretchFactor(1, 0)
+        for splitter in (self._main_splitter, self._schedule_splitter):
+            splitter.setChildrenCollapsible(False)
+        self._main_splitter.setSizes([EMPLOYEE_PANEL_WIDTH, WIDTH - EMPLOYEE_PANEL_WIDTH])
+        self._schedule_splitter.setSizes([HEIGHT - WARNING_PANEL_HEIGHT, WARNING_PANEL_HEIGHT])
+
+        self._remembered_sizes: dict[QSplitter, int] = {
+            self._main_splitter: EMPLOYEE_PANEL_WIDTH,
+            self._schedule_splitter: WARNING_PANEL_HEIGHT,
+        }
 
         self._menubar = QMenuBar(self)
         self._menubar.setGeometry(QRect(0, 0, WIDTH, 27))
@@ -170,6 +191,8 @@ class MainWindow(QMainWindow):
         self._employee_panel.employee_removed.connect(self._on_employee_removed)
         self._employee_panel.employees_reordered.connect(self._on_employees_reordered)
         self._employee_panel.show_employee_overview.connect(self._on_employee_overview)
+        self._employee_panel.collapsed_changed.connect(self._on_employee_panel_collapsed)
+        self._warning_panel.collapsed_changed.connect(self._on_warning_panel_collapsed)
 
         self._act_new.triggered.connect(self._on_file_new)
         self._act_open.triggered.connect(self._on_file_open)
@@ -183,6 +206,33 @@ class MainWindow(QMainWindow):
         self._edit_task_button.clicked.connect(self._on_task_edited)
         self._remove_task_button.clicked.connect(self._on_task_removed)
         self._cleanup_assignments_button.clicked.connect(self._on_assignments_cleanup)
+
+    def _on_employee_panel_collapsed(self, collapsed: bool) -> None:
+        self._resize_pane(self._main_splitter, 0, collapsed, self._employee_panel.sizeHint().width())
+
+    def _on_warning_panel_collapsed(self, collapsed: bool) -> None:
+        self._resize_pane(self._schedule_splitter, 1, collapsed, self._warning_panel.sizeHint().height())
+
+    def _resize_pane(self, splitter: QSplitter, index: int, collapsed: bool, collapsed_size: int) -> None:
+        """Shrink a pane to its rail when collapsed, and give back what it had.
+
+        The splitter keeps whatever size the user dragged to, so collapsing has
+        to move the handle itself - and remember where it was.
+        """
+        sizes = splitter.sizes()
+        other = 1 - index
+
+        if collapsed:
+            self._remembered_sizes[splitter] = sizes[index]
+            target = collapsed_size
+        else:
+            target = self._remembered_sizes.get(splitter, sizes[index])
+
+        sizes[other] += sizes[index] - target
+        sizes[index] = target
+        splitter.setSizes(sizes)
+        # A rail has nothing to resize, so the handle would only mislead.
+        splitter.handle(1).setEnabled(not collapsed)
 
     def _set_dirty(self, dirty: bool) -> None:
         self._dirty = dirty

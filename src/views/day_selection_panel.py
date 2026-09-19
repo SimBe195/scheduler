@@ -28,7 +28,9 @@ class DaySelectionPanel(QWidget):
         self.setLayout(self._layout)
 
         self._tabs = QTabWidget(self)
-        self._tabs.setMinimumSize(QSize(1100, 0))
+        # A wide floor here would freeze the surrounding splitters; the
+        # schedule widget carries its own sensible minimum.
+        self._tabs.setMinimumSize(QSize(400, 0))
         self._layout.addWidget(self._tabs)
 
         self._schedule_views = {}
