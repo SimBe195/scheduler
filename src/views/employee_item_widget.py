@@ -1,15 +1,12 @@
 from html import escape
 from typing import override
 
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPaintEvent, QResizeEvent, Qt
+from PySide6.QtGui import QColor, QFontMetrics, QResizeEvent, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from ..timespan import format_minutes
 
 _MIN_NAME_WIDTH = 40
-# A thin bar along the bottom edge answering "who still needs hours?".
-_PROGRESS_HEIGHT = 3
-_PROGRESS_INSET = 6
 
 
 class EmployeeItemWidget(QWidget):
@@ -31,9 +28,6 @@ class EmployeeItemWidget(QWidget):
         self._name = name
         self._text_color = text_color.name()
         self._compact = compact
-        self._assigned_minutes = assigned_minutes
-        self._total_minutes = total_minutes
-        self._ink = QColor(text_color)
 
         self._name_label = QLabel()
         self._name_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -53,13 +47,13 @@ class EmployeeItemWidget(QWidget):
         self._hours_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self._hours_label.setVisible(not compact)
 
-        hours_text = f"{format_minutes(assigned_minutes)} von {format_minutes(total_minutes)} Stunden"
-        self.setToolTip(f"{name}: {hours_text} ({self.progress_percent()} %)")
+        # The hours are hidden in compact mode, so keep them reachable.
+        self.setToolTip(f"{name}: {format_minutes(assigned_minutes)} von {format_minutes(total_minutes)} Stunden")
 
         layout = QHBoxLayout()
         layout.addWidget(self._name_label, 1)
         layout.addWidget(self._hours_label, 0)
-        layout.setContentsMargins(5, 5, 5, 5 + _PROGRESS_HEIGHT + 2)
+        layout.setContentsMargins(5, 5, 5, 5)
         self.setLayout(layout)
 
         self._update_name_label()
@@ -78,43 +72,6 @@ class EmployeeItemWidget(QWidget):
             }}
             """
         )
-
-    def progress_ratio(self) -> float:
-        """Assigned hours as a fraction of the target, clamped to one.
-
-        An employee with no target has nothing to fill, so they read as full
-        rather than dividing by zero.
-        """
-        if self._total_minutes <= 0:
-            return 1.0
-        return min(1.0, max(0.0, self._assigned_minutes / self._total_minutes))
-
-    def progress_percent(self) -> int:
-        if self._total_minutes <= 0:
-            return 100
-        return round(self._assigned_minutes / self._total_minutes * 100)
-
-    @override
-    def paintEvent(self, event: QPaintEvent) -> None:
-        # The stylesheet background is drawn by the base class; the bar goes on
-        # top of it.
-        super().paintEvent(event)
-
-        track = QColor(self._ink)
-        track.setAlpha(60)
-        fill = QColor(self._ink)
-        fill.setAlpha(230)
-
-        width = self.width() - 2 * _PROGRESS_INSET
-        if width <= 0:
-            return
-        top = self.height() - _PROGRESS_HEIGHT - 3
-
-        painter = QPainter(self)
-        painter.fillRect(_PROGRESS_INSET, top, width, _PROGRESS_HEIGHT, track)
-        filled = int(width * self.progress_ratio())
-        if filled > 0:
-            painter.fillRect(_PROGRESS_INSET, top, filled, _PROGRESS_HEIGHT, fill)
 
     def _coloured(self, text: str) -> str:
         return f"<font color='{self._text_color}'>{escape(text)}</font>"
