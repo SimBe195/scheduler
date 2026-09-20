@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from enum import Enum, auto
+from math import ceil
 from typing import ClassVar, override
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTime, Signal
@@ -35,6 +36,16 @@ TIME_INTERVAL_MINUTES = 30
 EDGE_GRAB_PX = 6
 # A bar narrower than this is all edge, so it can only be resized, never moved.
 MIN_WIDTH_FOR_MOVE_PX = 3 * EDGE_GRAB_PX
+# The "+" button in the ruler corner is inset by this fraction of the task
+# name column on each side, but never by less than the overhang plus a gap.
+NEW_TASK_BUTTON_SIDE_RATIO = 0.125
+# Visible air between the button and the overhanging time label.
+LABEL_CLEARANCE_PX = 6
+# Keeps the button a comfortable target at the narrowest column.
+MIN_NEW_TASK_BUTTON_WIDTH = 80
+# The widest time label; half of the first one overhangs leftwards into the
+# task name column, because it is centred on that column's right edge.
+TIME_LABEL_SAMPLE = "00:00"
 INVALID_PREVIEW_COLOR = QColor(200, 40, 40)
 DRAG_LABEL_PADDING = 4
 # Above and to the right of the pointer, clear of the cursor glyph.
@@ -60,6 +71,8 @@ class ScheduleWidget(QWidget):
     # A create-drag was made with nobody selected to create it for.
     employee_required = Signal()
     tasks_reordered = Signal(list)
+    task_edit_requested = Signal(ID)
+    task_delete_requested = Signal(ID)
     assignments_reordered = Signal(list)
 
     def __init__(
@@ -363,6 +376,12 @@ class ScheduleWidget(QWidget):
 
     @override
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        # The label column belongs to the task, the grid to its assignments.
+        label_task_id = self._task_at_label_point(event.pos())
+        if label_task_id is not None:
+            self._show_task_menu(label_task_id, event)
+            return
+
         task_id_slot = self._task_slot_at_point(event.pos())
         if task_id_slot is None:
             super().contextMenuEvent(event)
@@ -399,6 +418,27 @@ class ScheduleWidget(QWidget):
 
         event.ignore()
 
+    def _task_at_label_point(self, pos: QPoint) -> ID | None:
+        """The task whose name label is at ``pos``, if any."""
+        if pos.x() >= self.row_label_width:
+            return None
+        row = int(pos.y() / self.row_height)
+        if 0 <= row < len(self._row_task_ids):
+            return self._row_task_ids[row]
+        return None
+
+    def _show_task_menu(self, task_id: ID, event: QContextMenuEvent) -> None:
+        menu = QMenu(self)
+        edit_action = menu.addAction("Aufgabe bearbeiten...")
+        delete_action = menu.addAction("Aufgabe löschen")
+
+        chosen = menu.exec(event.globalPos())
+        if chosen is edit_action:
+            self.task_edit_requested.emit(task_id)
+        elif chosen is delete_action:
+            self.task_delete_requested.emit(task_id)
+        event.accept()
+
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.delete_hovered_assignment():
@@ -416,7 +456,15 @@ class ScheduleWidget(QWidget):
 
     @override
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        assignment_id = self._assignment_at_point(event.position().toPoint())
+        pos = event.position().toPoint()
+
+        label_task_id = self._task_at_label_point(pos)
+        if label_task_id is not None:
+            self.task_edit_requested.emit(label_task_id)
+            event.accept()
+            return
+
+        assignment_id = self._assignment_at_point(pos)
         if assignment_id is None:
             event.ignore()
             return
@@ -759,11 +807,10 @@ class ScheduleWidget(QWidget):
 
     def _update_geometry(self) -> None:
         if not self._tasks:
-            self.row_label_width = 20
+            widest = 0
         else:
-            self.row_label_width = (
-                max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
-            )
+            widest = max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
+        self.row_label_width = max(self.minimum_row_label_width(), widest)
 
         self._task_id_to_start_row.clear()
         self._task_id_to_light_rows.clear()
@@ -842,6 +889,32 @@ class ScheduleWidget(QWidget):
         self.setMinimumHeight(self._content_height())
         self.updateGeometry()
         self.geometry_changed.emit()
+
+    def label_overhang(self) -> int:
+        """How far the first time label reaches into the task name column.
+
+        Labels are centred on their tick and the first tick sits on the
+        column's right edge, so half of "07:30" hangs over it.
+        """
+        return ceil(self._font_metrics.horizontalAdvance(TIME_LABEL_SAMPLE) / 2)
+
+    def new_task_button_inset(self) -> int:
+        """Side inset for the "+" button in the ruler corner.
+
+        Normally a fraction of the column, but never so small that the button
+        ends up flush against the overhanging label.
+        """
+        return max(
+            round(self.row_label_width * NEW_TASK_BUTTON_SIDE_RATIO),
+            self.label_overhang() + LABEL_CLEARANCE_PX,
+        )
+
+    def minimum_row_label_width(self) -> int:
+        """Narrowest the task name column may get.
+
+        Enough for the clearance on both sides plus a button worth clicking.
+        """
+        return 2 * (self.label_overhang() + LABEL_CLEARANCE_PX) + MIN_NEW_TASK_BUTTON_WIDTH
 
     def _content_height(self) -> int:
         return max(1, len(self._row_task_ids)) * self.row_height

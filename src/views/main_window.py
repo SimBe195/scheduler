@@ -9,20 +9,14 @@ from typing import override
 from PySide6.QtCore import QMetaObject, QRect, QSettings, Qt
 from PySide6.QtGui import (
     QCloseEvent,
-    QFont,
     QKeySequence,
 )
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
-    QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMenuBar,
     QMessageBox,
-    QPushButton,
-    QSizePolicy,
-    QSpacerItem,
     QSplitter,
     QStatusBar,
     QVBoxLayout,
@@ -53,7 +47,9 @@ from .task_entry_dialog import TaskEntryDialog
 from .task_picker_dialog import pick_task
 from .warning_panel import WarningPanel
 
-WIDTH = 1368
+# Wide enough that the half-hour time labels are not shoulder to shoulder
+# once the employee panel and the task name column have taken their share.
+WIDTH = 1600
 HEIGHT = 862
 EMPLOYEE_PANEL_WIDTH = 250
 MAX_RECENT_FILES = 8
@@ -87,13 +83,13 @@ class MainWindow(QMainWindow):
 
         self._verticalLayout = QVBoxLayout(self._centralwidget)
 
-        self._setup_top_panel()
-
         # Splitters rather than plain layouts, so both panels can be dragged
         # to size. Neither is splitter-collapsible: the panels have their own
         # collapse buttons, which leave a rail behind instead of nothing.
         self._main_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._verticalLayout.addWidget(self._main_splitter)
+        # The splitter is the only thing in the central widget and takes
+        # all of it.
+        self._verticalLayout.addWidget(self._main_splitter, 1)
 
         self._employee_panel = EmployeePanel()
         self._main_splitter.addWidget(self._employee_panel)
@@ -202,36 +198,13 @@ class MainWindow(QMainWindow):
         self._act_redo.setEnabled(False)
 
         edit_menu.addSeparator()
+        self._act_new_task = edit_menu.addAction("Neue Aufgabe...")
+        self._act_edit_task = edit_menu.addAction("Aufgabe bearbeiten...")
+        self._act_remove_task = edit_menu.addAction("Aufgabe löschen...")
+
+        edit_menu.addSeparator()
         self._act_copy_day = edit_menu.addAction("Tag kopieren...")
-
-    def _setup_top_panel(self) -> None:
-        self._top_layout = QHBoxLayout()
-
-        self._title_label = QLabel("Zeitplan Manager")
-        font = QFont()
-        font.setPointSize(22)
-        self._title_label.setFont(font)
-        self._top_layout.addWidget(self._title_label)
-
-        self._top_spacer = QSpacerItem(40, 20, hData=QSizePolicy.Policy.Expanding, vData=QSizePolicy.Policy.Minimum)
-        self._top_layout.addItem(self._top_spacer)
-
-        self._top_button_layout = QHBoxLayout()
-        self._create_task_button = QPushButton("Neue Aufgabe")
-        self._top_button_layout.addWidget(self._create_task_button)
-
-        self._edit_task_button = QPushButton("Aufgabe bearbeiten")
-        self._top_button_layout.addWidget(self._edit_task_button)
-
-        self._remove_task_button = QPushButton("Aufgabe löschen")
-        self._top_button_layout.addWidget(self._remove_task_button)
-
-        self._cleanup_assignments_button = QPushButton("Zuteilungen löschen")
-        self._top_button_layout.addWidget(self._cleanup_assignments_button)
-
-        self._top_layout.addLayout(self._top_button_layout)
-
-        self._verticalLayout.addLayout(self._top_layout)
+        self._act_cleanup_assignments = edit_menu.addAction("Zuteilungen löschen...")
 
     def _connect_signals(self) -> None:
         self._day_selection_panel.current_day_changed.connect(self._refresh_view_for_day)
@@ -264,10 +237,14 @@ class MainWindow(QMainWindow):
         self._act_redo.triggered.connect(self._on_redo)
         self._act_copy_day.triggered.connect(self._on_copy_day)
 
-        self._create_task_button.clicked.connect(self._on_task_created)
-        self._edit_task_button.clicked.connect(self._on_task_edited)
-        self._remove_task_button.clicked.connect(self._on_task_removed)
-        self._cleanup_assignments_button.clicked.connect(self._on_assignments_cleanup)
+        self._day_selection_panel.task_create_requested.connect(self._on_task_created)
+        self._day_selection_panel.task_edit_requested.connect(self._on_task_edit_requested)
+        self._day_selection_panel.task_delete_requested.connect(self._on_task_delete_requested)
+
+        self._act_new_task.triggered.connect(self._on_task_created)
+        self._act_edit_task.triggered.connect(self._on_task_edited)
+        self._act_remove_task.triggered.connect(self._on_task_removed)
+        self._act_cleanup_assignments.triggered.connect(self._on_assignments_cleanup)
 
     def _on_employee_panel_collapsed(self, collapsed: bool) -> None:
         self._resize_pane(self._main_splitter, 0, collapsed, self._employee_panel.sizeHint().width())
@@ -497,54 +474,63 @@ class MainWindow(QMainWindow):
     def _on_employee_overview(self, employee_id: ID) -> None:
         EmployeeOverviewDialog(schedule_model=self._schedule_model, employee_id=employee_id, parent=self).exec()
 
-    def _on_task_created(self) -> None:
+    def _on_task_created(self, weekday: Weekday | None = None) -> None:
+        """From the menu (current day) or the grid's "+" row (its own day)."""
+        weekday = weekday or self._day_selection_panel.get_current_day()
         with self._undoable():
-            current_day = self._day_selection_panel.get_current_day()
-
-            dialog = TaskEntryDialog()
+            dialog = TaskEntryDialog(parent=self)
             if dialog.exec() == QDialog.DialogCode.Accepted:
-                self._schedule_model.add_task(weekday=current_day, task=dialog.get_task())
-                self._refresh(weekday=current_day, dirty=True)
+                self._schedule_model.add_task(weekday=weekday, task=dialog.get_task())
+                self._refresh(weekday=weekday, dirty=True)
 
-    def _on_task_edited(self) -> None:
+    def _on_task_edit_requested(self, weekday: Weekday, task_id: ID) -> None:
+        daily_schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
+        if not daily_schedule.task_manager.has_id(task_id):
+            return
+
         with self._undoable():
-            current_day = self._day_selection_panel.get_current_day()
-            daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
-
-            task_id = pick_task(tasks=daily_schedule.task_manager.all())
-
-            if task_id is None:
-                return
-
-            task = daily_schedule.task_manager.get(task_id)
-
-            dialog = TaskEntryDialog(task=task)
+            dialog = TaskEntryDialog(task=daily_schedule.task_manager.get(task_id), parent=self)
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
 
             dropped = daily_schedule.edit_task(task_id, dialog.get_task())
+            self._refresh(weekday=weekday, dirty=True)
 
-            self._refresh(weekday=current_day, dirty=True)
+        if dropped:
+            QMessageBox.information(
+                self,
+                "Zuteilungen angepasst",
+                f"{dropped} Zuteilung(en) passten nicht mehr in die geänderten Slots und wurden entfernt.",
+            )
 
-            if dropped:
-                QMessageBox.information(
-                    self,
-                    "Zuteilungen angepasst",
-                    f"{dropped} Zuteilung(en) passten nicht mehr in die geänderten Slots und wurden entfernt.",
-                )
+    def _on_task_delete_requested(self, weekday: Weekday, task_id: ID) -> None:
+        daily_schedule = self._schedule_model.get_daily_schedule(weekday=weekday)
+        if not daily_schedule.task_manager.has_id(task_id):
+            return
+
+        if not confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?', self):
+            return
+
+        with self._undoable():
+            daily_schedule.remove_task(task_id)
+            self._refresh(weekday=weekday, dirty=True)
+
+    def _pick_task_on_current_day(self) -> tuple[Weekday, ID] | None:
+        """The menu entries still ask which task; the grid already knows."""
+        weekday = self._day_selection_panel.get_current_day()
+        tasks = self._schedule_model.get_daily_schedule(weekday=weekday).task_manager.all()
+        task_id = pick_task(tasks=tasks)
+        return None if task_id is None else (weekday, task_id)
+
+    def _on_task_edited(self) -> None:
+        picked = self._pick_task_on_current_day()
+        if picked is not None:
+            self._on_task_edit_requested(*picked)
 
     def _on_task_removed(self) -> None:
-        with self._undoable():
-            current_day = self._day_selection_panel.get_current_day()
-            daily_schedule = self._schedule_model.get_daily_schedule(weekday=current_day)
-
-            task_id = pick_task(tasks=daily_schedule.task_manager.all())
-            if task_id is None:
-                return
-
-            if confirm(f'Aufgabe "{daily_schedule.task_manager.get(task_id).name}" wirklich entfernen?'):
-                daily_schedule.remove_task(task_id)
-                self._refresh(weekday=current_day, dirty=True)
+        picked = self._pick_task_on_current_day()
+        if picked is not None:
+            self._on_task_delete_requested(*picked)
 
     def _on_assignments_cleanup(self) -> None:
         with self._undoable():

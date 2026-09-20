@@ -5,6 +5,12 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .schedule_widget import TIME_END, TIME_INTERVAL_MINUTES, TIME_START, ScheduleWidget
 
+# Each label is drawn in a box of this width, centred on its tick. Half of
+# the first one therefore overhangs into the task name column, which is why
+# ScheduleWidget keeps that column wide enough to leave room beside the
+# "+" button sitting there.
+LABEL_BOX_WIDTH = 50
+
 
 class TimeHeaderWidget(QWidget):
     def __init__(self, schedule: ScheduleWidget, parent: QWidget | None = None) -> None:
@@ -34,7 +40,12 @@ class TimeHeaderWidget(QWidget):
             x_pos = self._schedule.row_label_width + int(minutes_from_start / total_minutes * self._schedule.grid_width)
 
             painter.drawText(
-                x_pos - 25, 0, 50, self._height, Qt.AlignmentFlag.AlignCenter, current_time.toString("HH:mm")
+                x_pos - LABEL_BOX_WIDTH // 2,
+                0,
+                LABEL_BOX_WIDTH,
+                self._height,
+                Qt.AlignmentFlag.AlignCenter,
+                current_time.toString("HH:mm"),
             )
             # Tick mark below the label. This used to draw from _height to
             # _height, i.e. nothing at all.

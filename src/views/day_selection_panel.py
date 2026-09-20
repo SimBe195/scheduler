@@ -3,7 +3,7 @@ from functools import partial
 
 from PySide6.QtCore import QSize, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, Qt
-from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
 from ..assignment import Assignment
 from ..employee import Employee
@@ -22,6 +22,9 @@ class DaySelectionPanel(QWidget):
     tasks_reordered = Signal(Weekday, list)
     assignments_reordered = Signal(Weekday, list)
     employee_required = Signal()
+    task_create_requested = Signal(Weekday)
+    task_edit_requested = Signal(Weekday, ID)
+    task_delete_requested = Signal(Weekday, ID)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -44,17 +47,25 @@ class DaySelectionPanel(QWidget):
         self._layout.addWidget(self._tabs)
 
         self._schedule_views = {}
+        self._new_task_rows: dict[Weekday, QPushButton] = {}
+        self._time_headers: dict[Weekday, TimeHeaderWidget] = {}
 
         for weekday in Weekday:
             tab = QWidget()
 
             tab_layout = QVBoxLayout()
+            # No gap, so the ruler's tick marks meet the grid's vertical
+            # time lines instead of leaving a break between them.
+            tab_layout.setSpacing(0)
 
             schedule_view = ScheduleWidget()
             schedule_view.assignment_created.connect(self._on_assignment_created)
             schedule_view.assignment_edited.connect(self._on_assignment_edited)
             schedule_view.assignment_deleted.connect(self._on_assignment_deleted)
             schedule_view.tasks_reordered.connect(self._on_tasks_reordered)
+            schedule_view.task_edit_requested.connect(partial(self.task_edit_requested.emit, weekday))
+            schedule_view.task_delete_requested.connect(partial(self.task_delete_requested.emit, weekday))
+            schedule_view.geometry_changed.connect(self._sync_new_task_row_widths)
             schedule_view.assignments_reordered.connect(self._on_assignments_reordered)
             schedule_view.employee_required.connect(self.employee_required)
 
@@ -67,6 +78,14 @@ class DaySelectionPanel(QWidget):
             schedule_view.set_scroll_area(schedule_scroll_area)
 
             header = TimeHeaderWidget(schedule_view)
+            self._time_headers[weekday] = header
+
+            # Lives in the ruler's empty left corner, above the task name
+            # column. A row of its own would have broken the vertical time
+            # lines running from the ruler down into the grid, and cost
+            # height the schedule wants.
+            new_task_row = self._build_new_task_row(weekday, header)
+            self._new_task_rows[weekday] = new_task_row
 
             tab_layout.addWidget(header)
             tab_layout.addWidget(schedule_scroll_area)
@@ -75,10 +94,51 @@ class DaySelectionPanel(QWidget):
             self._tabs.addTab(tab, weekday.value)
             self._schedule_views[weekday] = schedule_view
 
+        self._sync_new_task_row_widths()
         self._setup_shortcuts()
 
         self._tabs.setCurrentIndex(0)
         self._tabs.currentChanged.connect(self._on_current_changed)
+
+    def _build_new_task_row(self, weekday: Weekday, header: TimeHeaderWidget) -> QPushButton:
+        button = QPushButton("+", header)
+        button.setToolTip("Neue Aufgabe anlegen")
+        button.setFlat(True)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: palette(midlight);
+                border: 1px solid palette(mid);
+                border-radius: 4px;
+                color: palette(text);
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: palette(light);
+            }
+            QPushButton:pressed {
+                background-color: palette(mid);
+            }
+            """
+        )
+        button.clicked.connect(partial(self.task_create_requested.emit, weekday))
+        return button
+
+    def _sync_new_task_row_widths(self) -> None:
+        """Centre each "+" button in the ruler corner above its task column.
+
+        A bound method of this panel rather than a per-button closure, so
+        Qt drops the connection with the panel instead of firing at a
+        button whose C++ object is already gone.
+        """
+        for weekday, button in self._new_task_rows.items():
+            label_width = self._schedule_views[weekday].row_label_width
+            header = self._time_headers[weekday]
+            inset = self._schedule_views[weekday].new_task_button_inset()
+            # Fills the corner vertically: the insets exist to clear the
+            # overhanging time label, which is a horizontal problem only.
+            button.setGeometry(inset, 0, label_width - 2 * inset, header.maximumHeight())
 
     def _setup_shortcuts(self) -> None:
         """Ctrl+1..5 jump straight to a weekday."""
