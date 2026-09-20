@@ -45,7 +45,35 @@ class TestEmployeeIndicator:
         indicator.show()
         indicator.set_employee(employee("Anna", color="#123456"))
 
-        assert "#123456" in indicator._swatch.styleSheet()
+        assert "#123456" in indicator._chip.styleSheet()
+
+    def test_the_name_sits_in_a_coloured_box(self):
+        """Same rounded colour block as the employee list on the left."""
+        indicator = EmployeeIndicator()
+        indicator.show()
+        indicator.set_employee(employee("Anna", color="#003366"))
+
+        style = indicator._chip.styleSheet()
+        assert "background-color: #003366" in style
+        assert "border-radius" in style
+        assert "bold" in style
+
+    def test_the_box_text_stays_legible(self):
+        indicator = EmployeeIndicator()
+        light, dark = EmployeeIndicator(), indicator
+        light.set_employee(employee("Hell", color="#ffffaa"))
+        dark.set_employee(employee("Dunkel", color="#003366"))
+
+        assert "color: #000000" in light._chip.styleSheet()
+        assert "color: #ffffff" in dark._chip.styleSheet()
+
+    def test_the_empty_state_is_still_a_box(self):
+        """So the row does not jump around when a selection appears."""
+        indicator = EmployeeIndicator()
+        indicator.show()
+
+        assert "border-radius" in indicator._chip.styleSheet()
+        assert "dashed" in indicator._chip.styleSheet()
 
     def test_it_goes_back_to_the_empty_state(self):
         indicator = EmployeeIndicator()
@@ -760,3 +788,33 @@ class TestTimeslotDialogIsNotRangeTrapped:
         dialog._on_accept()
 
         assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+class TestIndicatorChipSizing:
+    def test_a_short_name_still_gets_a_substantial_box(self):
+        """Names here are often two letters; the box should not shrink to a tag."""
+        from PySide6.QtWidgets import QApplication
+
+        indicator = EmployeeIndicator()
+        indicator.show()
+        indicator.set_employee(employee("Le"))
+        QApplication.processEvents()
+
+        assert indicator._chip.width() > 100
+
+    def test_a_long_name_widens_the_box(self):
+        from PySide6.QtWidgets import QApplication
+
+        indicator = EmployeeIndicator()
+        indicator.show()
+        indicator.set_employee(employee("Le"))
+        QApplication.processEvents()
+        short = indicator._chip.width()
+
+        indicator.set_employee(employee("Maximiliane Schusterbauer"))
+        QApplication.processEvents()
+        assert indicator._chip.width() > short
+
+    def test_the_name_is_centred(self):
+        indicator = EmployeeIndicator()
+        assert indicator._chip.alignment() & Qt.AlignmentFlag.AlignHCenter
