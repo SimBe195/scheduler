@@ -15,6 +15,9 @@ from .conftest import employee, slot, span, task, time
 class TestTimeEditWidgetSnapsToFiveMinutes:
     """Every time in the application comes through this widget."""
 
+    def test_uses_a_locale_independent_24_hour_format(self):
+        assert TimeEditWidget().displayFormat() == "HH:mm"
+
     @pytest.mark.parametrize("typed,expected", [("08:01", "08:00"), ("08:03", "08:05"), ("08:07", "08:05")])
     def test_a_typed_value_is_snapped_on_read(self, typed, expected):
         widget = TimeEditWidget()

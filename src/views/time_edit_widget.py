@@ -18,6 +18,7 @@ class TimeEditWidget(QTimeEdit):
     def __init__(self, increment_minutes: int = STEP_MINUTES, parent: QDateTimeEdit | None = None) -> None:
         super().__init__(parent)
         self._increment_minutes = increment_minutes
+        self.setDisplayFormat("HH:mm")
         self.editingFinished.connect(self._snap_displayed_time)
 
     @override
