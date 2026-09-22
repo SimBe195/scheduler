@@ -2,10 +2,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QTime
 
-# All times entered anywhere in the application are snapped to this grid.
-# The tick-based scans (concurrent_overlaps, the staffing checks in
-# schedule_model) sample at exactly this resolution, so they are only exact as
-# long as every start and end time is a multiple of it.
+# Resolution used for input snapping and staffing scans.
 STEP_MINUTES = 5
 
 

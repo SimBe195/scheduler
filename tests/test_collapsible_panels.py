@@ -24,7 +24,6 @@ class TestVerticalLabel:
         assert label.text() == "Anders"
 
     def test_it_is_taller_than_it_is_wide(self):
-        """That is the point: it has to fit on a narrow rail."""
         label = VerticalLabel("Mitarbeiter")
         hint = label.sizeHint()
         assert hint.height() > hint.width()

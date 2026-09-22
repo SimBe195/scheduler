@@ -87,13 +87,8 @@ class EmployeePanel(QWidget):
         self._header_layout.addWidget(self._remove_button)
 
         self._employee_list = QListWidget()
-        # Expanding in both directions: the list is the panel's content, so it
-        # takes every pixel the panel is given. `Maximum` here used to cap it
-        # at its size hint, leaving a widened panel full of empty margin.
         self._employee_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._employee_list.setMinimumWidth(120)
-        # Rows are pinned to the viewport width, so nothing should ever
-        # scroll sideways.
         self._employee_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._employee_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._employee_list.setDragEnabled(True)

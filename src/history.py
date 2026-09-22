@@ -1,10 +1,4 @@
-"""Undo/redo as whole-schedule snapshots.
-
-A schedule serialises to about 45 KB and takes well under a millisecond to
-capture, so storing a snapshot per edit is far simpler than describing every
-mutation as an invertible command — and it cannot drift out of step with the
-model the way hand-written inverses can.
-"""
+"""Undo/redo history backed by schedule snapshots."""
 
 from typing import Any
 
@@ -18,10 +12,7 @@ class SnapshotHistory:
         self._redo: list[dict[str, Any]] = []
 
     def push(self, snapshot: dict[str, Any]) -> None:
-        """Record the state *before* an edit.
-
-        Doing something new abandons the redo branch, as everywhere else.
-        """
+        """Record the state before an edit and clear the redo branch."""
         self._undo.append(snapshot)
         del self._undo[: -self._limit]
         self._redo.clear()
@@ -55,5 +46,5 @@ class SnapshotHistory:
 
     @property
     def depth(self) -> tuple[int, int]:
-        """(undo, redo) sizes — for tests and diagnostics."""
+        """Return the undo and redo stack sizes."""
         return len(self._undo), len(self._redo)

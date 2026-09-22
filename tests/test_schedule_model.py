@@ -260,7 +260,6 @@ class TestHoursWarnings:
         assert "07:00" in warnings[0].message
 
     def test_over_hours_uses_the_over_hours_type(self, model):
-        """This branch used to be tagged EMPLOYEE_UNDER_HOURS."""
         model.add_employee(employee("Kurz", hours=1))
         model.add_assignment(Weekday.MONDAY, assignment(1, 0, "09:00", "12:00"))  # 3h of 1h
 
@@ -309,7 +308,6 @@ class TestRunAndBreakWarnings:
         assert WarningType.LONG_BREAK not in types
 
     def test_long_break_uses_the_long_break_type(self):
-        """A break over 30 minutes used to be reported as MULTIPLE_BREAKS."""
         model = ScheduleModel()
         model.add_employee(employee("Anna", hours=4))
         model.add_task(Weekday.MONDAY, task(slots=[slot("08:00", "17:00")]))

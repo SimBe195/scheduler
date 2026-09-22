@@ -5,10 +5,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .schedule_widget import TIME_END, TIME_INTERVAL_MINUTES, TIME_START, ScheduleWidget
 
-# Each label is drawn in a box of this width, centred on its tick. Half of
-# the first one therefore overhangs into the task name column, which is why
-# ScheduleWidget keeps that column wide enough to leave room beside the
-# "+" button sitting there.
+# Tick labels are centred in fixed-width boxes.
 LABEL_BOX_WIDTH = 50
 
 
@@ -21,10 +18,7 @@ class TimeHeaderWidget(QWidget):
         self.setMinimumHeight(self._height)
         self.setMaximumHeight(self._height)
 
-        # The header mirrors the schedule's horizontal geometry. The schedule
-        # rebuilds that geometry on resize and whenever its data changes, and
-        # announces it here. An event filter was used before, but it also fired
-        # during teardown, after this object's attributes were already gone.
+        # Keep tick positions aligned with the schedule grid.
         schedule.geometry_changed.connect(self.update)
 
     @override
@@ -47,7 +41,5 @@ class TimeHeaderWidget(QWidget):
                 Qt.AlignmentFlag.AlignCenter,
                 current_time.toString("HH:mm"),
             )
-            # Tick mark below the label. This used to draw from _height to
-            # _height, i.e. nothing at all.
             painter.drawLine(x_pos, self._height - 4, x_pos, self._height)
             current_time = current_time.addSecs(60 * TIME_INTERVAL_MINUTES)

@@ -32,8 +32,6 @@ class DaySelectionPanel(QWidget):
         self._layout = QVBoxLayout()
         self.setLayout(self._layout)
 
-        # Directly above the grid, so the assigning mode is visible where the
-        # assigning happens.
         self._employee_indicator = EmployeeIndicator()
         self._layout.addWidget(self._employee_indicator)
 
@@ -41,8 +39,6 @@ class DaySelectionPanel(QWidget):
         self._current_employee_id: ID = -1
 
         self._tabs = QTabWidget(self)
-        # A wide floor here would freeze the surrounding splitters; the
-        # schedule widget carries its own sensible minimum.
         self._tabs.setMinimumSize(QSize(400, 0))
         self._layout.addWidget(self._tabs)
 
@@ -54,8 +50,6 @@ class DaySelectionPanel(QWidget):
             tab = QWidget()
 
             tab_layout = QVBoxLayout()
-            # No gap, so the ruler's tick marks meet the grid's vertical
-            # time lines instead of leaving a break between them.
             tab_layout.setSpacing(0)
 
             schedule_view = ScheduleWidget()
@@ -80,10 +74,6 @@ class DaySelectionPanel(QWidget):
             header = TimeHeaderWidget(schedule_view)
             self._time_headers[weekday] = header
 
-            # Lives in the ruler's empty left corner, above the task name
-            # column. A row of its own would have broken the vertical time
-            # lines running from the ruler down into the grid, and cost
-            # height the schedule wants.
             new_task_row = self._build_new_task_row(weekday, header)
             self._new_task_rows[weekday] = new_task_row
 
@@ -126,18 +116,11 @@ class DaySelectionPanel(QWidget):
         return button
 
     def _sync_new_task_row_widths(self) -> None:
-        """Centre each "+" button in the ruler corner above its task column.
-
-        A bound method of this panel rather than a per-button closure, so
-        Qt drops the connection with the panel instead of firing at a
-        button whose C++ object is already gone.
-        """
+        """Centre each "+" button above its task column."""
         for weekday, button in self._new_task_rows.items():
             label_width = self._schedule_views[weekday].row_label_width
             header = self._time_headers[weekday]
             inset = self._schedule_views[weekday].new_task_button_inset()
-            # Fills the corner vertically: the insets exist to clear the
-            # overhanging time label, which is a horizontal problem only.
             button.setGeometry(inset, 0, label_width - 2 * inset, header.maximumHeight())
 
     def _setup_shortcuts(self) -> None:

@@ -1,9 +1,4 @@
-"""Drawing helpers shared by the on-screen grid and the PDF exporter.
-
-Both renderers lay out the same thing — a time axis mapped onto a pixel width,
-with assignment bars stacked in rows — so the geometry and the note label live
-here rather than being written twice.
-"""
+"""Drawing helpers shared by the schedule grid and PDF exporter."""
 
 from PySide6.QtCore import QRectF, QTime
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, Qt

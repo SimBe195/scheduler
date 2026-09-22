@@ -100,7 +100,6 @@ class TestOpening:
         assert window._dirty is False
 
     def test_a_malformed_file_leaves_the_open_schedule_alone(self, window, tmp_path, monkeypatch):
-        """This used to clear the model and then raise."""
         before = schedule_model_to_dict(window._schedule_model)
         path = tmp_path / "broken.json"
         path.write_text(json.dumps({"employees": [], "something_else": {}}), encoding="utf-8")
@@ -193,7 +192,6 @@ class TestDirtyState:
 
 
 def test_resizing_does_not_rebuild_the_model_views(window, monkeypatch):
-    """_refresh used to run on every resize event, rebuilding all five days."""
     calls = []
     monkeypatch.setattr(window, "_refresh", lambda *args, **kwargs: calls.append(True))
 

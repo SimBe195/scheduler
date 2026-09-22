@@ -1,8 +1,4 @@
-"""Creating, editing and deleting tasks from the schedule view itself.
-
-The task buttons used to live in a row above the schedule; the work now
-happens where the tasks are, with the same actions also on the menu bar.
-"""
+"""Creating, editing and deleting tasks from the schedule view."""
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
@@ -434,8 +430,6 @@ class TestMenuBarTakesOverTheButtons:
 
 class TestTheScheduleGetsTheHeight:
     def test_the_splitter_fills_the_window(self):
-        """Nothing above it to take a share - the title label used to grow
-        into the space the task buttons left behind."""
         window = MainWindow(schedule_model=sample_model())
         window.resize(1368, 862)
         window.show()

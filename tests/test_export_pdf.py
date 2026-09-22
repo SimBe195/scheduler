@@ -38,7 +38,6 @@ class TestScheduleExport:
         assert out.read_bytes().startswith(b"%PDF")
 
     def test_reports_failure_when_the_file_cannot_be_written(self, model, tmp_path):
-        """This used to return True from its exception handler."""
         unwritable = tmp_path / "no_such_directory" / "plan.pdf"
         assert export_schedule_to_pdf(model, unwritable) is False
 

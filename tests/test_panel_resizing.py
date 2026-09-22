@@ -137,7 +137,6 @@ class TestEmployeePanelCompactMode:
         assert panel._employee_list.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
     def test_dropping_the_hours_gives_the_name_more_room(self, panel):
-        """That is the point of compact mode, not just less clutter."""
         resize(panel, COMPACT_BELOW_PX + 20)
         roomy = len(shown_name(self.widget(panel)))
 
@@ -147,7 +146,6 @@ class TestEmployeePanelCompactMode:
         assert compact > roomy
 
     def test_the_panel_can_be_dragged_below_the_threshold(self, panel):
-        """The header used to impose a floor well above it."""
         resize(panel, NARROW)
         assert panel.width() <= NARROW
 

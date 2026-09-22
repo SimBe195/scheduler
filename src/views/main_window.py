@@ -83,12 +83,8 @@ class MainWindow(QMainWindow):
 
         self._verticalLayout = QVBoxLayout(self._centralwidget)
 
-        # Splitters rather than plain layouts, so both panels can be dragged
-        # to size. Neither is splitter-collapsible: the panels have their own
-        # collapse buttons, which leave a rail behind instead of nothing.
+        # Panels manage their own collapsed rails.
         self._main_splitter = QSplitter(Qt.Orientation.Horizontal)
-        # The splitter is the only thing in the central widget and takes
-        # all of it.
         self._verticalLayout.addWidget(self._main_splitter, 1)
 
         self._employee_panel = EmployeePanel()
@@ -253,11 +249,7 @@ class MainWindow(QMainWindow):
         self._resize_pane(self._schedule_splitter, 1, collapsed, self._warning_panel.sizeHint().height())
 
     def _resize_pane(self, splitter: QSplitter, index: int, collapsed: bool, collapsed_size: int) -> None:
-        """Shrink a pane to its rail when collapsed, and give back what it had.
-
-        The splitter keeps whatever size the user dragged to, so collapsing has
-        to move the handle itself - and remember where it was.
-        """
+        """Collapse a pane to its rail and restore its previous size."""
         sizes = splitter.sizes()
         other = 1 - index
 
@@ -270,17 +262,11 @@ class MainWindow(QMainWindow):
         sizes[other] += sizes[index] - target
         sizes[index] = target
         splitter.setSizes(sizes)
-        # A rail has nothing to resize, so the handle would only mislead.
         splitter.handle(1).setEnabled(not collapsed)
 
     @contextmanager
     def _undoable(self):
-        """Record the state before an edit, if the edit changes anything.
-
-        Comparing before and after keeps cancelled dialogs and rejected
-        assignments out of the history, so Ctrl+Z always does something
-        visible.
-        """
+        """Record the pre-edit state when the model changes."""
         before = schedule_model_to_dict(self._schedule_model)
         yield
         if schedule_model_to_dict(self._schedule_model) != before:
@@ -420,7 +406,6 @@ class MainWindow(QMainWindow):
                 self._schedule_model.replace_assignment(weekday, assignment_id, assignment)
                 self._refresh(weekday=weekday, dirty=True)
             except AssignmentFailedException as e:
-                # The original assignment is untouched, so nothing was lost.
                 QMessageBox.warning(self, "Fehler bei Zuteilung", str(e))
                 self._refresh(weekday=weekday)
 
@@ -437,8 +422,6 @@ class MainWindow(QMainWindow):
         )
 
     def _assignment_error(self, weekday: Weekday, assignment_id: ID | None, assignment: Assignment) -> str | None:
-        # Looked up through self._schedule_model on every call, so it keeps
-        # working after a file open swaps the model.
         return self._schedule_model.assignment_error(weekday, assignment, assignment_id)
 
     def _on_assignments_reordered(self, weekday: Weekday, assignment_order: list[ID]) -> None:

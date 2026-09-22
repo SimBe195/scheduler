@@ -77,8 +77,6 @@ class WarningPanel(QWidget):
         self._warning_list = QListWidget()
         self._warning_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self._warning_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        # `Maximum` vertically used to cap the list at its size hint, so a
-        # taller panel just grew its own empty space.
         self._warning_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         self._layout.addWidget(self._warning_list, 1)
@@ -104,8 +102,6 @@ class WarningPanel(QWidget):
 
         header.addStretch(1)
 
-        # Without this the three buttons read as bare category names, with
-        # nothing saying they narrow the list down.
         self._filter_label = QLabel("Filter:")
         header.addWidget(self._filter_label)
 

@@ -82,10 +82,7 @@ class ScheduleWidget(QWidget):
         super().__init__(parent)
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        # Without this, mouseMoveEvent only arrives while a button is held, so
-        # the cursor could not change until after a click.
         self.setMouseTracking(True)
-        # Needed to receive key presses; a click anywhere in the grid focuses it.
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         self._font = QFont()
@@ -112,8 +109,7 @@ class ScheduleWidget(QWidget):
 
         self._current_employee_id = -1
 
-        # A drag is in exactly one mode at a time; every mode's state is reset
-        # together by _end_drag().
+        # State for the active drag gesture.
         self._drag_mode = DragMode.NONE
         self._drag_start_pos = QPoint(0, 0)
         self._drag_row: int = 0
@@ -137,8 +133,7 @@ class ScheduleWidget(QWidget):
         self._reorder_insert_index: int | None = None
         self._reorder_indicator_y: float | None = None
 
-        # Set by the owner so a drag preview can be checked against the same
-        # rules the commit will face, without this widget knowing them.
+        # Supplied by the owner to validate previews and committed changes.
         self._assignment_error: Callable[[ID | None, Assignment], str | None] | None = None
 
         self._scroll_area: QScrollArea | None = None
@@ -157,9 +152,7 @@ class ScheduleWidget(QWidget):
 
     @override
     def resizeEvent(self, event: QResizeEvent) -> None:
-        # The cached bar rectangles are in pixels, so they have to be rebuilt
-        # when the width changes. This is the widget's own geometry only - it
-        # deliberately does not refresh the model views for every other day.
+        # Cached bar rectangles depend on the widget width.
         super().resizeEvent(event)
         self._update_geometry()
 
@@ -224,9 +217,7 @@ class ScheduleWidget(QWidget):
             event.accept()
             return
 
-        # Empty grid: paint a new assignment for the selected employee. The
-        # drag starts even with nobody selected, so a real drag gesture can be
-        # answered with an explanation rather than silence.
+        # Empty grid: paint an assignment for the selected employee.
         row = int(pos.y() / self.row_height)
         if row < len(self._row_task_ids):
             self._drag_mode = DragMode.CREATE
@@ -707,8 +698,7 @@ class ScheduleWidget(QWidget):
         swap_with_id = self._drag_swap_with_id
         timespan_changed = candidate != origin
 
-        # Restack first: the edit triggers a refresh that pushes the model's
-        # order back into this widget, which would strand a later reorder.
+        # Restack before the edit refreshes the model order.
         if swap_with_id is not None:
             self._swap_in_order(self._drag_assignment_id, swap_with_id)
 

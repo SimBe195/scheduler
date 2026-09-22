@@ -281,13 +281,7 @@ class ScheduleModel:
         self.get_daily_schedule(weekday=weekday).assignment_manager.remove(assignment_id)
 
     def assignment_error(self, weekday: Weekday, assignment: Assignment, assignment_id: ID | None = None) -> str | None:
-        """Why ``assignment`` could not be stored, or None if it could.
-
-        Lets the grid colour a drag preview and the dialog explain a refusal,
-        both using the rules the commit will actually be checked against.
-        ``assignment_id`` is the assignment being replaced, if any, so an edit
-        does not conflict with itself.
-        """
+        """Return a validation error, ignoring ``assignment_id`` when given."""
         ignore_ids = frozenset() if assignment_id is None else frozenset({assignment_id})
         try:
             self.get_daily_schedule(weekday=weekday).validate_assignment(
@@ -302,15 +296,7 @@ class ScheduleModel:
         return self.assignment_error(weekday, assignment, assignment_id) is None
 
     def copy_day(self, source: Weekday, targets: list[Weekday]) -> int:
-        """Replace each target day with a copy of the source day.
-
-        Tasks belong to a day, so the copy has to bring them along and remap
-        the assignments onto the new task ids. Replacing wholesale rather than
-        merging keeps the result predictable: the target ends up looking
-        exactly like the source. Undo covers a mistake.
-
-        Returns the number of assignments copied.
-        """
+        """Replace target days with the source day and return assignments copied."""
         source_schedule = self.get_daily_schedule(weekday=source)
         copied = 0
 
@@ -323,8 +309,7 @@ class ScheduleModel:
 
             task_id_map: dict[ID, ID] = {}
             for task_id, task in source_schedule.task_manager.all():
-                # Deep copy: slots are mutable dataclasses, and a shared one
-                # would let an edit on one day change another.
+                # Slots are mutable and must not be shared across days.
                 slots = [GroupTimespan(s.start, s.end, s.min_people, s.max_people) for s in task.slots]
                 task_id_map[task_id] = daily_schedule.task_manager.add(Task(name=task.name, slots=slots))
 
@@ -344,12 +329,7 @@ class ScheduleModel:
         return copied
 
     def set_assignment_order(self, weekday: Weekday, order: list[ID]) -> None:
-        """Reorder the day's assignments.
-
-        The schedule grid packs overlapping assignments into rows in this
-        order, so it is what "which bar sits on top" means. It is persisted
-        with the file like the task and employee order.
-        """
+        """Set the persisted stacking order for a day's assignments."""
         self.get_daily_schedule(weekday=weekday).assignment_manager.set_order(order)
 
     def set_employee_order(self, order: list[ID]) -> None:

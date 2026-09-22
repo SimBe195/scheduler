@@ -40,8 +40,6 @@ class EditAssignmentDialog(QDialog):
     ) -> None:
         super().__init__(parent)
 
-        # Checked before accepting, so a refusal keeps the dialog open with the
-        # entered values instead of closing and discarding them.
         self._assignment_error = assignment_error
         self.setWindowTitle("Zuteilung bearbeiten")
 
@@ -49,13 +47,10 @@ class EditAssignmentDialog(QDialog):
 
         form_layout = QFormLayout()
 
-        # A dropdown rather than a label, so the employee can be chosen here
-        # instead of only via the selection in the left-hand panel.
         self._employee_input = QComboBox()
         self._employee_colors: dict[ID, QColor] = {}
         for index, (candidate_id, employee) in enumerate(employees):
             self._employee_input.addItem(employee.name, candidate_id)
-            # Same colour coding as the schedule bars and the employee list.
             self._employee_input.setItemData(index, QBrush(employee.color), Qt.ItemDataRole.BackgroundRole)
             self._employee_input.setItemData(
                 index, QBrush(legible_text_color(employee.color)), Qt.ItemDataRole.ForegroundRole
@@ -67,10 +62,7 @@ class EditAssignmentDialog(QDialog):
             if index >= 0:
                 self._employee_input.setCurrentIndex(index)
 
-        # A swatch beside the box rather than a stylesheet on it: any
-        # stylesheet on a QComboBox makes its popup use the stylesheet's own
-        # `color` for every row, which overrides the per-item ForegroundRole
-        # and leaves half the names unreadable on their backgrounds.
+        # Styling the combo itself overrides per-item popup colours.
         self._employee_swatch = QFrame()
         self._employee_swatch.setFixedSize(_SWATCH_SIZE, _SWATCH_SIZE)
         self._employee_swatch.setFrameShape(QFrame.Shape.Box)
@@ -89,11 +81,7 @@ class EditAssignmentDialog(QDialog):
             QLabel(f"{slot.start.toString('HH:mm')} - {slot.end.toString('HH:mm')}"),
         )
 
-        # Deliberately not range-limited to the slot. A QTimeEdit applies its
-        # range to every intermediate state, so with a slot of 11:50-12:45 you
-        # could not type 11:50 at all: getting there from 12:45 needs either
-        # 11:45 or 12:50 on the way, and both are rejected keystroke by
-        # keystroke. The slot is shown above and enforced on OK instead.
+        # Validate the slot on submit so intermediate typed values remain valid.
         self._start_edit = TimeEditWidget()
         self._start_edit.setTime(start)
         form_layout.addRow(QLabel("Start:"), self._start_edit)

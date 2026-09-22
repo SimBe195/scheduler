@@ -43,7 +43,6 @@ class CopyDayDialog(QDialog):
             self._target_checkboxes.append((weekday, checkbox))
         layout.addWidget(target_group)
 
-        # Said plainly: this is a replace, not a merge.
         warning = QLabel("Die ausgewählten Zieltage werden vollständig ersetzt.")
         warning.setWordWrap(True)
         layout.addWidget(warning)

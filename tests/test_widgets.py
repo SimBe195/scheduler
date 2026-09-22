@@ -1,8 +1,4 @@
-"""Tests for the widget-level logic that used to crash or leak bad values.
-
-These drive the widgets directly rather than through synthetic mouse events;
-the aim is the geometry and validation logic, not Qt's event plumbing.
-"""
+"""Widget-level behavior tests."""
 
 import pytest
 from PySide6.QtCore import QTime
@@ -81,7 +77,6 @@ class TestScheduleWidgetCropping:
         return widget
 
     def test_a_task_without_slots_does_not_crash(self, widget):
-        """Dragging on a slot-less task used to raise ValueError from max()."""
         assert widget._crop_to_task_timespan(span("08:00", "09:00"), task("Leer", [])) is None
 
     def test_a_span_inside_a_slot_is_unchanged(self, widget):
@@ -118,7 +113,7 @@ class TestScheduleWidgetGeometry:
         """_time_from_x divides by this."""
         widget.resize(1, 400)
         assert widget.grid_width >= 1
-        widget._time_from_x(0)  # must not raise
+        widget._time_from_x(0)
 
     def test_grid_width_survives_a_very_long_task_name(self, widget):
         widget.set_tasks([(0, task("X" * 400, [slot("08:00", "16:00")]))])
@@ -208,8 +203,6 @@ class TestScheduleWidgetSignals:
         return widget
 
     def test_editing_emits_one_signal_carrying_the_id(self, widget, monkeypatch):
-        """The edit used to be a delete followed by a create, which lost the
-        assignment when the create was rejected."""
         emitted = []
         widget.assignment_edited.connect(lambda id, a: emitted.append((id, a)))
         deleted = []
@@ -441,7 +434,6 @@ class TestTimeHeaderFollowsTheGrid:
         assert getattr(header, "repaints", 0) > before
 
     def test_discarding_the_header_does_not_raise(self):
-        """It used to keep filtering the schedule's events after teardown."""
         import gc
 
         schedule, header = self._pair()

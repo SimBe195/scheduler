@@ -197,7 +197,6 @@ class TestAssigningWithoutASelection:
         widget.mouseReleaseEvent(event(QMouseEvent.Type.MouseButtonRelease, end))
 
     def test_a_drag_with_nobody_selected_asks_for_one(self, widget):
-        """It used to do nothing at all, with no explanation."""
         asked, created = [], []
         widget.employee_required.connect(lambda: asked.append(True))
         widget.assignment_created.connect(created.append)
@@ -236,7 +235,7 @@ class TestAssigningWithoutASelection:
         y = widget.row_height // 2
         widget.mousePressEvent(event(QMouseEvent.Type.MouseButtonPress, QPoint(widget.row_label_width + 200, y)))
         widget.mouseMoveEvent(event(QMouseEvent.Type.MouseMove, QPoint(widget.row_label_width + 400, y)))
-        widget.repaint()  # must not raise
+        widget.repaint()
 
     def test_the_hover_cursor_stays_neutral_without_a_selection(self, widget):
         from PySide6.QtCore import QPoint
@@ -560,7 +559,6 @@ class TestDropdownColours:
         assert not dialog._employee_swatch.isVisible()
 
     def test_a_dark_and_a_light_employee_get_opposite_text(self):
-        """The whole point: each row is legible against its own background."""
         dialog = self._dialog()
         combo = dialog._employee_input
 
@@ -572,8 +570,6 @@ class TestDropdownColours:
 
 
 class TestTimeArrowsStepMinutes:
-    """The arrows used to step whatever section had focus, which started out
-    as the hours."""
 
     def _widget(self):
         from src.views.time_edit_widget import TimeEditWidget
@@ -692,7 +688,6 @@ class TestTimeFieldsAreNotRangeTrapped:
         assert self._flags(dialog._start_edit) == (True, True)
 
     def test_stepping_down_over_an_hour_boundary_stays_possible(self):
-        """At 12:00 the down arrow used to die, stranding 11:55."""
         dialog = self._dialog()
         dialog._start_edit.setTime(QTime(12, 0))
 

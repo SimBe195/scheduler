@@ -41,8 +41,6 @@ class TimeEditWidget(QTimeEdit):
         stepped = QTime(total // 60, total % 60)
 
         self.setTime(max(self.minimumTime(), min(stepped, self.maximumTime())))
-        # Put the cursor where the change happened, so it is obvious what the
-        # arrows just did.
         self.setCurrentSection(QDateTimeEdit.Section.MinuteSection)
 
     @override
