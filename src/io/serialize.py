@@ -12,6 +12,8 @@ from ..task import Task
 from ..timespan import GroupTimespan, Timespan
 from ..types import Weekday
 
+CURRENT_FORMAT_VERSION = 1
+
 
 class ScheduleFileError(Exception):
     """The file is readable JSON but not a schedule."""
@@ -146,6 +148,7 @@ def dict_to_daily_schedule(
 
 def schedule_model_to_dict(schedule_model: ScheduleModel) -> dict[str, Any]:
     return {
+        "format_version": CURRENT_FORMAT_VERSION,
         "employees": [[id, employee_to_dict(employee)] for id, employee in schedule_model.employee_manager.all()],
         "days": {
             weekday.value: daily_schedule_to_dict(schedule_model.get_daily_schedule(weekday=weekday))
@@ -163,6 +166,10 @@ def dict_to_schedule_model(data: dict[str, Any], schedule_model: ScheduleModel) 
     """
     if not isinstance(data, dict):
         raise ScheduleFileError("Die Datei enthält keinen Zeitplan.")
+
+    format_version = data.get("format_version", 0)
+    if type(format_version) is not int or not 0 <= format_version <= CURRENT_FORMAT_VERSION:
+        raise ScheduleFileError(f"Nicht unterstützte Dateiformat-Version: {format_version!r}")
 
     report = LoadReport()
 

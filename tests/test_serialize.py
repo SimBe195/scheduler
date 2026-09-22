@@ -5,6 +5,7 @@ from PySide6.QtGui import QColor
 
 from src.assignment import Assignment
 from src.io.serialize import (
+    CURRENT_FORMAT_VERSION,
     ScheduleFileError,
     dict_to_schedule_model,
     load_schedule_model,
@@ -38,6 +39,9 @@ def roundtrip(model: ScheduleModel) -> ScheduleModel:
 
 
 class TestRoundTrip:
+    def test_output_includes_the_current_format_version(self, populated):
+        assert schedule_model_to_dict(populated)["format_version"] == CURRENT_FORMAT_VERSION
+
     def test_employees_survive(self, populated):
         restored = roundtrip(populated)
         assert [(e.name, e.total_minutes) for _, e in restored.all_employees()] == [("Anna", 1200), ("Ben", 900)]
@@ -106,6 +110,30 @@ class TestRoundTrip:
 
 
 class TestMalformedFiles:
+    def test_a_future_format_version_is_rejected(self, populated):
+        data = schedule_model_to_dict(populated)
+        data["format_version"] = CURRENT_FORMAT_VERSION + 1
+
+        with pytest.raises(ScheduleFileError, match="Dateiformat-Version"):
+            load_schedule_model(data)
+
+    @pytest.mark.parametrize("version", [-1, "1", None, True])
+    def test_an_invalid_format_version_is_rejected(self, populated, version):
+        data = schedule_model_to_dict(populated)
+        data["format_version"] = version
+
+        with pytest.raises(ScheduleFileError, match="Dateiformat-Version"):
+            load_schedule_model(data)
+
+    def test_an_unversioned_legacy_file_still_loads(self, populated):
+        data = schedule_model_to_dict(populated)
+        del data["format_version"]
+
+        restored, report = load_schedule_model(data)
+
+        assert not report.has_losses
+        assert len(restored.all_assignments(Weekday.MONDAY)) == 2
+
     @pytest.mark.parametrize(
         "data",
         [

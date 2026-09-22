@@ -637,8 +637,12 @@ class MainWindow(QMainWindow):
         if not path.endswith(".json"):
             path += ".json"
 
-        self._current_path = Path(path)
-        return self._save_to_path(self._current_path)
+        new_path = Path(path)
+        if not self._save_to_path(new_path):
+            return False
+
+        self._current_path = new_path
+        return True
 
     def _on_export_pdf(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "Exportieren als PDF", "", "PDF (*.pdf)")

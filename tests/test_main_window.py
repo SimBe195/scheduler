@@ -79,6 +79,29 @@ class TestSaving:
 
         assert window._dirty is True
 
+    def test_failed_save_as_keeps_the_previous_save_target(self, window, tmp_path, monkeypatch):
+        previous = tmp_path / "previous.json"
+        requested = tmp_path / "requested.json"
+        window._current_path = previous
+        monkeypatch.setattr(
+            "src.views.main_window.QFileDialog.getSaveFileName",
+            lambda *args, **kwargs: (str(requested), ""),
+        )
+        monkeypatch.setattr(window, "_save_to_path", lambda path: False)
+
+        assert window._on_file_save_as() is False
+        assert window._current_path == previous
+
+    def test_successful_save_as_updates_the_save_target(self, window, tmp_path, monkeypatch):
+        requested = tmp_path / "requested.json"
+        monkeypatch.setattr(
+            "src.views.main_window.QFileDialog.getSaveFileName",
+            lambda *args, **kwargs: (str(requested), ""),
+        )
+
+        assert window._on_file_save_as() is True
+        assert window._current_path == requested
+
 
 class TestOpening:
     def _open(self, window, monkeypatch, path):
