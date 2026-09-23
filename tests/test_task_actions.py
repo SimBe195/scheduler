@@ -10,7 +10,7 @@ from src.views.day_selection_panel import DaySelectionPanel
 from src.views.main_window import MainWindow
 from src.views.schedule_widget import ScheduleWidget
 
-from .conftest import employee, sample_model, slot, task
+from .conftest import assignment, employee, sample_model, slot, task
 
 
 @pytest.fixture(autouse=True)
@@ -69,6 +69,71 @@ class TestTaskAtTheLabelColumn:
         widget = ScheduleWidget()
         widget.show()
         assert widget._task_at_label_point(QPoint(5, 5)) is None
+
+
+class TestTaskCollapse:
+    def test_arrow_hides_one_tasks_bars_and_restores_them(self, grid):
+        grid.set_assignments(
+            [
+                (0, assignment(0, 0, "09:00", "12:00")),
+                (1, assignment(0, 0, "09:00", "12:00")),
+                (2, assignment(0, 1, "09:00", "12:00")),
+            ]
+        )
+        before_start = grid._task_id_to_start_row[1]
+        button = grid._task_toggle_buttons[0]
+        assert button.text() == "▼"
+        assert button.geometry().right() < grid.row_label_width
+
+        button.click()
+
+        assert button.text() == "▶"
+        assert grid._task_id_to_total_rows[0] == 1
+        assert grid._task_id_to_start_row[1] < before_start
+        assert set(grid._assignment_regions) == {2}
+        assert set(grid._assignments) == {0, 1, 2}
+
+        button.click()
+        assert button.text() == "▼"
+        assert set(grid._assignment_regions) == {0, 1, 2}
+        assert grid._task_id_to_start_row[1] == before_start
+
+    def test_collapsed_row_does_not_start_an_assignment(self, grid):
+        grid.set_current_employee_id(0)
+        grid._task_toggle_buttons[0].click()
+        point = QPoint(grid.row_label_width + 100, grid.row_height // 2)
+        created = []
+        grid.assignment_created.connect(created.append)
+
+        assert grid._task_slot_at_point(point) is None
+        assert grid._cursor_for_hover(point) is None
+        grid.mousePressEvent(
+            QMouseEvent(
+                QMouseEvent.Type.MouseButtonPress,
+                QPointF(point),
+                QPointF(point),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        assert grid._drag_mode.name == "NONE"
+        assert created == []
+
+    def test_collapse_state_survives_refresh_and_is_separate_for_each_day(self):
+        panel = DaySelectionPanel()
+        for day in (Weekday.MONDAY, Weekday.TUESDAY):
+            panel.set_tasks(day, [(0, task("Kasse", [slot("08:00", "16:00", 0, 3)]))])
+        monday = panel._schedule_views[Weekday.MONDAY]
+        tuesday = panel._schedule_views[Weekday.TUESDAY]
+
+        monday._task_toggle_buttons[0].click()
+        panel.set_tasks(Weekday.MONDAY, [(0, task("Kasse", [slot("08:00", "16:00", 0, 3)]))])
+
+        assert 0 in monday._collapsed_task_ids
+        assert 0 not in tuesday._collapsed_task_ids
+        assert monday._task_toggle_buttons[0].text() == "▶"
+        assert tuesday._task_toggle_buttons[0].text() == "▼"
 
 
 class TestDoubleClickEditsTheTask:
@@ -225,9 +290,11 @@ class TestNewTaskButton:
 
         assert asked == [Weekday.WEDNESDAY]
 
-    def test_it_fills_the_ruler_corner(self, panel):
+    def test_it_is_slimmer_and_centred_in_the_ruler(self, panel):
         header = panel._time_headers[Weekday.MONDAY]
-        assert self.button(panel).height() == header.maximumHeight()
+        button = self.button(panel)
+        assert button.height() == header.maximumHeight() - 6
+        assert abs(button.y() - (header.maximumHeight() - button.height()) / 2) <= 1
 
     def test_it_spans_the_column_apart_from_its_insets(self, panel):
         grid = panel._schedule_views[Weekday.MONDAY]

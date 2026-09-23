@@ -2,8 +2,18 @@ from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtCore import QSize, Signal
-from PySide6.QtGui import QKeySequence, QShortcut, Qt
-from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtGui import QAction, QKeySequence, QShortcut, Qt
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..assignment import Assignment
 from ..employee import Employee
@@ -12,6 +22,9 @@ from ..types import ID, Weekday
 from ..views.time_header_widget import TimeHeaderWidget
 from .employee_indicator import EmployeeIndicator
 from .schedule_widget import ScheduleWidget
+from .warning_panel import FilterMenu
+
+NEW_TASK_BUTTON_VERTICAL_MARGIN = 3
 
 
 class DaySelectionPanel(QWidget):
@@ -33,10 +46,40 @@ class DaySelectionPanel(QWidget):
         self.setLayout(self._layout)
 
         self._employee_indicator = EmployeeIndicator()
-        self._layout.addWidget(self._employee_indicator)
 
         self._employees: dict[ID, Employee] = {}
         self._current_employee_id: ID = -1
+        self._hidden_employee_ids: set[ID] = set()
+        self._tasks_by_day: dict[Weekday, dict[ID, Task]] = {day: {} for day in Weekday}
+        self._hidden_task_ids: dict[Weekday, set[ID]] = {day: set() for day in Weekday}
+
+        filter_row = QHBoxLayout()
+        filter_row.addWidget(self._employee_indicator)
+        filter_row.addSpacing(20)
+        filter_row.addStretch(1)
+        filter_row.addWidget(QLabel("Filter:"))
+        self._employee_filter_button = QToolButton()
+        self._employee_filter_button.setText("Mitarbeiter")
+        self._employee_filter_button.setToolTip("Nur Zuteilungen der ausgewählten Mitarbeiter anzeigen")
+        self._employee_filter_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._employee_filter_menu = FilterMenu(self._employee_filter_button)
+        self._employee_filter_button.setMenu(self._employee_filter_menu)
+        filter_row.addWidget(self._employee_filter_button)
+
+        self._task_filter_button = QToolButton()
+        self._task_filter_button.setText("Aufgaben")
+        self._task_filter_button.setToolTip("Nur ausgewählte Aufgaben im Zeitplan anzeigen")
+        self._task_filter_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._task_filter_menu = FilterMenu(self._task_filter_button)
+        self._task_filter_button.setMenu(self._task_filter_menu)
+        filter_row.addWidget(self._task_filter_button)
+
+        self._reset_employee_filter_button = QPushButton("Zurücksetzen")
+        self._reset_employee_filter_button.setToolTip("Alle Zeitplanfilter aufheben")
+        self._reset_employee_filter_button.clicked.connect(self.clear_filters)
+        self._reset_employee_filter_button.setEnabled(False)
+        filter_row.addWidget(self._reset_employee_filter_button)
+        self._layout.addLayout(filter_row)
 
         self._tabs = QTabWidget(self)
         self._tabs.setMinimumSize(QSize(400, 0))
@@ -86,6 +129,8 @@ class DaySelectionPanel(QWidget):
 
         self._sync_new_task_row_widths()
         self._setup_shortcuts()
+        self._rebuild_employee_filter_menu()
+        self._rebuild_task_filter_menu()
 
         self._tabs.setCurrentIndex(0)
         self._tabs.currentChanged.connect(self._on_current_changed)
@@ -121,7 +166,9 @@ class DaySelectionPanel(QWidget):
             label_width = self._schedule_views[weekday].row_label_width
             header = self._time_headers[weekday]
             inset = self._schedule_views[weekday].new_task_button_inset()
-            button.setGeometry(inset, 0, label_width - 2 * inset, header.maximumHeight())
+            height = max(18, header.maximumHeight() - 2 * NEW_TASK_BUTTON_VERTICAL_MARGIN)
+            top = (header.maximumHeight() - height) // 2
+            button.setGeometry(inset, top, label_width - 2 * inset, height)
 
     def _setup_shortcuts(self) -> None:
         """Ctrl+1..5 jump straight to a weekday."""
@@ -134,10 +181,15 @@ class DaySelectionPanel(QWidget):
     def show_day(self, weekday: Weekday) -> None:
         self._tabs.setCurrentIndex(list(Weekday).index(weekday))
 
+    def expand_all_tasks(self) -> None:
+        for view in self._schedule_views.values():
+            view.expand_all_tasks()
+
     def get_current_day(self) -> Weekday:
         return list(Weekday)[self._tabs.currentIndex()]
 
     def _on_current_changed(self, current: int) -> None:
+        self._rebuild_task_filter_menu()
         self.current_day_changed.emit(list(Weekday)[current])
 
     def _on_assignment_created(self, assignment: Assignment) -> None:
@@ -170,13 +222,133 @@ class DaySelectionPanel(QWidget):
         self._employee_indicator.set_employee(self._employees.get(self._current_employee_id))
 
     def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
+        changed = dict(employees) != self._employees
         self._employees = dict(employees)
+        if changed:
+            self._hidden_employee_ids.intersection_update(self._employees)
+            self._rebuild_employee_filter_menu()
         for weekday in Weekday:
             self._schedule_views[weekday].set_employees(employees, update=update)
+            self._schedule_views[weekday].set_hidden_employee_ids(self._hidden_employee_ids)
         self._update_indicator()
 
+    def _rebuild_employee_filter_menu(self) -> None:
+        menu = self._employee_filter_menu
+        menu.clear()
+        menu.addAction("Alle").triggered.connect(lambda: self._set_all_employees_hidden(False))
+        menu.addAction("Keine").triggered.connect(lambda: self._set_all_employees_hidden(True))
+        menu.addSeparator()
+        for employee_id, employee in self._employees.items():
+            action = QAction(employee.name, menu)
+            action.setCheckable(True)
+            action.setChecked(employee_id not in self._hidden_employee_ids)
+            action.triggered.connect(
+                lambda checked, selected_id=employee_id: self._set_employee_hidden(selected_id, not checked)
+            )
+            menu.addAction(action)
+        self._update_employee_filter_controls()
+
+    def _update_employee_filter_controls(self) -> None:
+        visible = len(self._employees) - len(self._hidden_employee_ids)
+        total = len(self._employees)
+        label = f"Mitarbeiter ({visible}/{total})" if self._hidden_employee_ids else "Mitarbeiter"
+        self._employee_filter_button.setText(label)
+        self._update_reset_filter_button()
+        checkboxes = (action for action in self._employee_filter_menu.actions() if action.isCheckable())
+        for employee_id, action in zip(self._employees, checkboxes):
+            action.setChecked(employee_id not in self._hidden_employee_ids)
+
+    def _apply_employee_filter(self) -> None:
+        self._update_employee_filter_controls()
+        for view in self._schedule_views.values():
+            view.set_hidden_employee_ids(self._hidden_employee_ids)
+
+    def _set_employee_hidden(self, employee_id: ID, hidden: bool) -> None:
+        if hidden:
+            self._hidden_employee_ids.add(employee_id)
+        else:
+            self._hidden_employee_ids.discard(employee_id)
+        self._apply_employee_filter()
+
+    def _set_all_employees_hidden(self, hidden: bool) -> None:
+        self._hidden_employee_ids = set(self._employees) if hidden else set()
+        self._apply_employee_filter()
+
+    def clear_employee_filter(self) -> None:
+        self._set_all_employees_hidden(False)
+
+    def _rebuild_task_filter_menu(self) -> None:
+        weekday = self.get_current_day()
+        menu = self._task_filter_menu
+        menu.clear()
+        menu.addAction("Alle").triggered.connect(lambda: self._set_all_tasks_hidden(weekday, False))
+        menu.addAction("Keine").triggered.connect(lambda: self._set_all_tasks_hidden(weekday, True))
+        menu.addSeparator()
+        for task_id, task in self._tasks_by_day[weekday].items():
+            action = QAction(task.name, menu)
+            action.setCheckable(True)
+            action.setChecked(task_id not in self._hidden_task_ids[weekday])
+            action.triggered.connect(
+                lambda checked, selected_id=task_id: self._set_task_hidden(weekday, selected_id, not checked)
+            )
+            menu.addAction(action)
+        self._update_task_filter_controls()
+
+    def _update_task_filter_controls(self) -> None:
+        weekday = self.get_current_day()
+        hidden = self._hidden_task_ids[weekday]
+        total = len(self._tasks_by_day[weekday])
+        visible = total - len(hidden)
+        label = f"Aufgaben ({visible}/{total})" if hidden else "Aufgaben"
+        self._task_filter_button.setText(label)
+        checkboxes = (action for action in self._task_filter_menu.actions() if action.isCheckable())
+        for task_id, action in zip(self._tasks_by_day[weekday], checkboxes):
+            action.setChecked(task_id not in hidden)
+        self._update_reset_filter_button()
+
+    def _update_reset_filter_button(self) -> None:
+        weekday = self.get_current_day()
+        self._reset_employee_filter_button.setEnabled(
+            bool(self._hidden_employee_ids or self._hidden_task_ids[weekday])
+        )
+
+    def _apply_task_filter(self, weekday: Weekday) -> None:
+        self._schedule_views[weekday].set_hidden_task_ids(self._hidden_task_ids[weekday])
+        if weekday == self.get_current_day():
+            self._update_task_filter_controls()
+
+    def _set_task_hidden(self, weekday: Weekday, task_id: ID, hidden: bool) -> None:
+        if hidden:
+            self._hidden_task_ids[weekday].add(task_id)
+        else:
+            self._hidden_task_ids[weekday].discard(task_id)
+        self._apply_task_filter(weekday)
+
+    def _set_all_tasks_hidden(self, weekday: Weekday, hidden: bool) -> None:
+        self._hidden_task_ids[weekday] = set(self._tasks_by_day[weekday]) if hidden else set()
+        self._apply_task_filter(weekday)
+
+    def clear_task_filter(self, weekday: Weekday | None = None) -> None:
+        self._set_all_tasks_hidden(weekday or self.get_current_day(), False)
+
+    def clear_filters(self) -> None:
+        self.clear_employee_filter()
+        self.clear_task_filter()
+
+    def clear_all_filters(self) -> None:
+        self.clear_employee_filter()
+        for weekday in Weekday:
+            self.clear_task_filter(weekday)
+
     def set_tasks(self, weekday: Weekday, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
+        changed = tasks != list(self._tasks_by_day[weekday].items())
+        self._tasks_by_day[weekday] = dict(tasks)
+        if changed:
+            self._hidden_task_ids[weekday].intersection_update(self._tasks_by_day[weekday])
         self._schedule_views[weekday].set_tasks(tasks, update=update)
+        self._schedule_views[weekday].set_hidden_task_ids(self._hidden_task_ids[weekday])
+        if changed and weekday == self.get_current_day():
+            self._rebuild_task_filter_menu()
 
     def set_assignments(
         self,

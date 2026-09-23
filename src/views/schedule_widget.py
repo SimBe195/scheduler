@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from enum import Enum, auto
+from functools import partial
 from math import ceil
 from typing import ClassVar, override
 
@@ -17,7 +18,7 @@ from PySide6.QtGui import (
     QPalette,
     QResizeEvent,
 )
-from PySide6.QtWidgets import QApplication, QDialog, QMenu, QScrollArea, QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QMenu, QScrollArea, QSizePolicy, QToolButton, QWidget
 
 from ..assignment import Assignment
 from ..colors import legible_text_color
@@ -43,6 +44,8 @@ NEW_TASK_BUTTON_SIDE_RATIO = 0.125
 LABEL_CLEARANCE_PX = 6
 # Keeps the button a comfortable target at the narrowest column.
 MIN_NEW_TASK_BUTTON_WIDTH = 80
+TASK_TOGGLE_SIZE = 18
+TASK_TOGGLE_MARGIN = 3
 # The widest time label; half of the first one overhangs leftwards into the
 # task name column, because it is centred on that column's right edge.
 TIME_LABEL_SAMPLE = "00:00"
@@ -94,8 +97,12 @@ class ScheduleWidget(QWidget):
 
         self._tasks: dict[ID, Task] = {}
         self._task_order: list[ID] = []
+        self._collapsed_task_ids: set[ID] = set()
+        self._hidden_task_ids: set[ID] = set()
+        self._task_toggle_buttons: dict[ID, QToolButton] = {}
         self._assignments: dict[ID, Assignment] = {}
         self._employees: dict[ID, Employee] = {}
+        self._hidden_employee_ids: set[ID] = set()
 
         self._row_task_ids: list[ID] = []
         self._task_id_to_start_row: dict[ID, int] = {}
@@ -189,6 +196,8 @@ class ScheduleWidget(QWidget):
 
         # Task label column: reorder task rows.
         if pos.x() < self.row_label_width:
+            if self._task_toggle_at_point(pos) is not None:
+                return
             if not self._row_task_ids:
                 return
             row = int(pos.y() / self.row_height)
@@ -220,6 +229,8 @@ class ScheduleWidget(QWidget):
         # Empty grid: paint an assignment for the selected employee.
         row = int(pos.y() / self.row_height)
         if row < len(self._row_task_ids):
+            if self._row_task_ids[row] in self._collapsed_task_ids:
+                return
             self._drag_mode = DragMode.CREATE
             self._drag_row = row
             self._drag_task_id = self._row_task_ids[row]
@@ -277,12 +288,13 @@ class ScheduleWidget(QWidget):
 
     def _update_task_reorder(self, pos: QPoint) -> None:
         self._auto_scroll(pos)
-        if not self._row_task_ids or not self._task_order:
+        visible_order = [task_id for task_id in self._task_order if task_id not in self._hidden_task_ids]
+        if not self._row_task_ids or not visible_order:
             return
         row = int(pos.y() / self.row_height)
         row = max(0, min(row, len(self._row_task_ids) - 1))
         target_task_id = self._row_task_ids[row]
-        target_index = self._task_order.index(target_task_id)
+        target_index = visible_order.index(target_task_id)
         start_row = self._task_id_to_start_row[target_task_id]
         total_rows = self._task_id_to_total_rows[target_task_id]
         mid_row = start_row + (total_rows / 2)
@@ -290,10 +302,10 @@ class ScheduleWidget(QWidget):
 
         if insert_index <= 0:
             indicator_y = 0
-        elif insert_index >= len(self._task_order):
+        elif insert_index >= len(visible_order):
             indicator_y = self._content_height()
         else:
-            indicator_task_id = self._task_order[insert_index]
+            indicator_task_id = visible_order[insert_index]
             indicator_y = self._task_id_to_start_row[indicator_task_id] * self.row_height
 
         self._reorder_insert_index = insert_index
@@ -321,18 +333,24 @@ class ScheduleWidget(QWidget):
         event.accept()
 
     def _commit_task_reorder(self) -> None:
-        if not self._task_order or self._reorder_insert_index is None:
+        visible_order = [task_id for task_id in self._task_order if task_id not in self._hidden_task_ids]
+        if not visible_order or self._reorder_insert_index is None:
             return
 
-        current_index = self._task_order.index(self._reorder_task_id)
+        current_index = visible_order.index(self._reorder_task_id)
         insert_index = self._reorder_insert_index
         if insert_index > current_index:
             insert_index -= 1
         if insert_index == current_index:
             return
 
-        task_id = self._task_order.pop(current_index)
-        self._task_order.insert(insert_index, task_id)
+        task_id = visible_order.pop(current_index)
+        visible_order.insert(insert_index, task_id)
+        visible_iter = iter(visible_order)
+        self._task_order = [
+            original if original in self._hidden_task_ids else next(visible_iter)
+            for original in self._task_order
+        ]
         self._update_geometry()
         self.update()
         self.tasks_reordered.emit(self._task_order.copy())
@@ -755,6 +773,8 @@ class ScheduleWidget(QWidget):
     def _hover_mode_at_point(self, pos: QPoint) -> DragMode:
         """The gesture a press at ``pos`` would start."""
         if pos.x() < self.row_label_width:
+            if self._task_toggle_at_point(pos) is not None:
+                return DragMode.NONE
             return DragMode.REORDER_TASK if self._row_task_ids else DragMode.NONE
 
         mode_and_id = self._drag_mode_at_point(pos)
@@ -766,7 +786,7 @@ class ScheduleWidget(QWidget):
         if self._current_employee_id == -1:
             return DragMode.NONE
         row = int(pos.y() / self.row_height)
-        if 0 <= row < len(self._row_task_ids):
+        if 0 <= row < len(self._row_task_ids) and self._row_task_ids[row] not in self._collapsed_task_ids:
             return DragMode.CREATE
         return DragMode.NONE
 
@@ -796,10 +816,12 @@ class ScheduleWidget(QWidget):
             self.setCursor(cursor)
 
     def _update_geometry(self) -> None:
-        if not self._tasks:
+        visible_tasks = (task for task_id, task in self._tasks.items() if task_id not in self._hidden_task_ids)
+        widths = [self._font_metrics.horizontalAdvance(task.name) for task in visible_tasks]
+        if not widths:
             widest = 0
         else:
-            widest = max(self._font_metrics.horizontalAdvance(task.name) for task in self._tasks.values()) + 20
+            widest = max(widths) + 20 + TASK_TOGGLE_SIZE + TASK_TOGGLE_MARGIN
         self.row_label_width = max(self.minimum_row_label_width(), widest)
 
         self._task_id_to_start_row.clear()
@@ -810,16 +832,24 @@ class ScheduleWidget(QWidget):
 
         current_row = 0
         for task_id in self._task_order:
+            button = self._task_toggle_buttons[task_id]
+            if task_id in self._hidden_task_ids:
+                button.hide()
+                continue
+            button.show()
             task = self._tasks[task_id]
+            collapsed = task_id in self._collapsed_task_ids
             task_assignment_timespans = [
-                assignment.timespan for assignment in self._assignments.values() if assignment.task_id == task_id
+                assignment.timespan
+                for assignment in self._assignments.values()
+                if assignment.task_id == task_id and assignment.employee_id not in self._hidden_employee_ids
             ]
 
             light_rows = []
             mid_rows = []
             total_rows = 1
 
-            for slot in task.slots:
+            for slot in (() if collapsed else task.slots):
                 light_rows.append(slot.min_people)
                 mid_rows.append(
                     min(
@@ -847,6 +877,15 @@ class ScheduleWidget(QWidget):
 
             current_row += self._task_id_to_total_rows[task_id]
 
+            button.setText("▶" if collapsed else "▼")
+            button.setToolTip("Aufgabe ausklappen" if collapsed else "Aufgabe einklappen")
+            button.setGeometry(
+                self.row_label_width - TASK_TOGGLE_SIZE - TASK_TOGGLE_MARGIN,
+                self._task_id_to_start_row[task_id] * self.row_height + TASK_TOGGLE_MARGIN,
+                TASK_TOGGLE_SIZE,
+                TASK_TOGGLE_SIZE,
+            )
+
         self._assignment_regions.clear()
         self._assignment_rows.clear()
 
@@ -855,7 +894,12 @@ class ScheduleWidget(QWidget):
         # drag rewrites.
         for assignment_id in self._assignment_order:
             assignment = self._assignments.get(assignment_id)
-            if assignment is None or assignment.task_id not in self._task_id_to_start_row:
+            if (
+                assignment is None
+                or assignment.task_id not in self._task_id_to_start_row
+                or assignment.task_id in self._collapsed_task_ids
+                or assignment.employee_id in self._hidden_employee_ids
+            ):
                 continue
 
             competing_regions = [
@@ -950,6 +994,8 @@ class ScheduleWidget(QWidget):
         if row < 0 or row >= len(self._row_task_ids):
             return None
         task_id = self._row_task_ids[row]
+        if task_id in self._collapsed_task_ids:
+            return None
         time = self._time_from_x(pos.x())
         for slot in self._tasks[task_id].slots:
             if slot.contains(time):
@@ -970,9 +1016,60 @@ class ScheduleWidget(QWidget):
     def set_tasks(self, tasks: list[tuple[ID, Task]], update: bool = True) -> None:
         self._tasks = dict(tasks)
         self._task_order = [task_id for task_id, _ in tasks]
+        self._collapsed_task_ids.intersection_update(self._tasks)
+        self._hidden_task_ids.intersection_update(self._tasks)
+        for task_id in list(self._task_toggle_buttons):
+            if task_id not in self._tasks:
+                button = self._task_toggle_buttons.pop(task_id)
+                button.hide()
+                button.deleteLater()
+        for task_id in self._task_order:
+            if task_id not in self._task_toggle_buttons:
+                button = QToolButton(self)
+                button.setAutoRaise(True)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.clicked.connect(partial(self.toggle_task, task_id))
+                self._task_toggle_buttons[task_id] = button
+                button.show()
         if update:
             self._update_geometry()
             self.update()
+
+    def toggle_task(self, task_id: ID) -> None:
+        if task_id not in self._tasks:
+            return
+        if task_id in self._collapsed_task_ids:
+            self._collapsed_task_ids.remove(task_id)
+        else:
+            self._collapsed_task_ids.add(task_id)
+        self._hovered_assignment_id = None
+        self._end_drag()
+        self._update_geometry()
+        self.update()
+
+    def expand_all_tasks(self) -> None:
+        if not self._collapsed_task_ids:
+            return
+        self._collapsed_task_ids.clear()
+        self._update_geometry()
+        self.update()
+
+    def set_hidden_task_ids(self, task_ids: set[ID]) -> None:
+        """Hide task rows while retaining their assignments and model order."""
+        task_ids = task_ids & self._tasks.keys()
+        if task_ids == self._hidden_task_ids:
+            return
+        self._hidden_task_ids = set(task_ids)
+        self._hovered_assignment_id = None
+        self._end_drag()
+        self._update_geometry()
+        self.update()
+
+    def _task_toggle_at_point(self, pos: QPoint) -> ID | None:
+        for task_id, button in self._task_toggle_buttons.items():
+            if button.geometry().contains(pos):
+                return task_id
+        return None
 
     def set_scroll_area(self, scroll_area: QScrollArea | None) -> None:
         self._scroll_area = scroll_area
@@ -981,6 +1078,16 @@ class ScheduleWidget(QWidget):
         self._employees = dict(employees)
         if update:
             self.update()
+
+    def set_hidden_employee_ids(self, employee_ids: set[ID]) -> None:
+        """Filter the displayed bars without changing assignments or their order."""
+        if employee_ids == self._hidden_employee_ids:
+            return
+        self._hidden_employee_ids = set(employee_ids)
+        self._hovered_assignment_id = None
+        self._end_drag()
+        self._update_geometry()
+        self.update()
 
     def set_assignments(self, assignments: list[tuple[ID, Assignment]], update: bool = True) -> None:
         self._assignments = dict(assignments)
@@ -1025,6 +1132,8 @@ class ScheduleWidget(QWidget):
         font.setBold(True)
         painter.setFont(font)
         for task_id in self._task_order:
+            if task_id in self._hidden_task_ids:
+                continue
             task = self._tasks[task_id]
             rect = QRect(
                 0,
@@ -1032,10 +1141,21 @@ class ScheduleWidget(QWidget):
                 self.row_label_width,
                 self.row_height * self._task_id_to_total_rows[task_id],
             )
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, task.name)
+            name_rect = rect.adjusted(0, 0, -(TASK_TOGGLE_SIZE + TASK_TOGGLE_MARGIN), 0)
+            painter.drawText(name_rect, Qt.AlignmentFlag.AlignCenter, task.name)
 
             y_pos = (self._task_id_to_start_row[task_id] + self._task_id_to_total_rows[task_id]) * self.row_height
             painter.drawLine(0, y_pos, self.row_label_width + self.grid_width, y_pos)
+
+            if task_id in self._collapsed_task_ids:
+                painter.fillRect(
+                    self.row_label_width,
+                    rect.top(),
+                    self.grid_width,
+                    self.row_height,
+                    self.color_palette.midlight(),
+                )
+                continue
 
             # Empty slots
             for slot, light_rows, mid_rows in zip(

@@ -598,6 +598,8 @@ class MainWindow(QMainWindow):
             return
 
         self._schedule_model.clear()
+        self._day_selection_panel.clear_all_filters()
+        self._day_selection_panel.expand_all_tasks()
         self._current_path = None
         self._history.clear()
         self._update_history_actions()
@@ -627,6 +629,8 @@ class MainWindow(QMainWindow):
             return
 
         self._schedule_model = schedule_model
+        self._day_selection_panel.clear_all_filters()
+        self._day_selection_panel.expand_all_tasks()
         self._current_path = path
         self._history.clear()
         self._update_history_actions()
