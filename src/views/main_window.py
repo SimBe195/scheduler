@@ -194,6 +194,13 @@ class MainWindow(QMainWindow):
         self._act_redo.setEnabled(False)
 
         edit_menu.addSeparator()
+        self._act_new_employee = edit_menu.addAction("Mitarbeiter hinzufügen...")
+        self._act_edit_employee = edit_menu.addAction("Mitarbeiter bearbeiten...")
+        self._act_remove_employee = edit_menu.addAction("Mitarbeiter entfernen...")
+        self._act_edit_employee.setEnabled(False)
+        self._act_remove_employee.setEnabled(False)
+
+        edit_menu.addSeparator()
         self._act_new_task = edit_menu.addAction("Neue Aufgabe...")
         self._act_edit_task = edit_menu.addAction("Aufgabe bearbeiten...")
         self._act_remove_task = edit_menu.addAction("Aufgabe löschen...")
@@ -231,6 +238,9 @@ class MainWindow(QMainWindow):
 
         self._act_undo.triggered.connect(self._on_undo)
         self._act_redo.triggered.connect(self._on_redo)
+        self._act_new_employee.triggered.connect(self._employee_panel._on_create)
+        self._act_edit_employee.triggered.connect(self._employee_panel._on_edit)
+        self._act_remove_employee.triggered.connect(self._employee_panel._on_remove)
         self._act_copy_day.triggered.connect(self._on_copy_day)
 
         self._day_selection_panel.task_create_requested.connect(self._on_task_created)
@@ -390,6 +400,8 @@ class MainWindow(QMainWindow):
 
     def _on_employee_selection_changed(self, employee_id: ID) -> None:
         self._day_selection_panel.set_current_employee(employee_id)
+        self._act_edit_employee.setEnabled(employee_id != -1)
+        self._act_remove_employee.setEnabled(employee_id != -1)
 
     def _on_assignment_created(self, weekday: Weekday, assignment: Assignment) -> None:
         with self._undoable():

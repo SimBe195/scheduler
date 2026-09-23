@@ -7,6 +7,7 @@ the model and to files on disk.
 import json
 
 import pytest
+from PySide6.QtWidgets import QApplication, QDialog
 
 from src.io.serialize import schedule_model_to_dict
 from src.schedule_model import ScheduleModel
@@ -36,6 +37,60 @@ def populated_model() -> ScheduleModel:
 @pytest.fixture
 def window(populated_model) -> MainWindow:
     return MainWindow(schedule_model=populated_model)
+
+
+class TestEmployeeActions:
+    def test_add_button_stays_at_top_and_fits_on_first_show(self, window):
+        panel = window._employee_panel
+        for index in range(30):
+            window._schedule_model.add_employee(employee(f"Person {index}"))
+        window._refresh_employee_panel()
+        window.resize(900, 400)
+        window.show()
+        QApplication.instance().processEvents()
+
+        button = panel._add_button
+        assert button.isVisible()
+        assert button.text() == "+"
+        assert button.width() >= button.sizeHint().width()
+        assert button.x() >= 0
+        assert button.x() + button.width() <= panel._list_frame.width()
+        assert button.y() + button.height() <= panel._employee_list.y()
+
+        scrollbar = panel._employee_list.verticalScrollBar()
+        assert scrollbar.maximum() > 0
+        scrollbar.setValue(scrollbar.maximum())
+        QApplication.instance().processEvents()
+        assert button.isVisible()
+        assert button.y() + button.height() <= panel._employee_list.y()
+
+    def test_add_row_and_menu_bar_both_create_employees(self, window, monkeypatch):
+        monkeypatch.setattr("src.views.employee_panel.NewEmployeeDialog.exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr("src.views.employee_panel.NewEmployeeDialog.get_employee", lambda self: employee("Clara"))
+
+        window._employee_panel._add_button.click()
+        window._act_new_employee.trigger()
+
+        assert [person.name for _, person in window._schedule_model.all_employees()] == [
+            "Anna", "Ben", "Clara", "Clara"
+        ]
+
+    def test_edit_and_remove_menu_actions_follow_selection(self, window, monkeypatch):
+        assert not window._act_edit_employee.isEnabled()
+        assert not window._act_remove_employee.isEnabled()
+
+        window._employee_panel._employee_list.setCurrentRow(0)
+        assert window._act_edit_employee.isEnabled()
+        assert window._act_remove_employee.isEnabled()
+
+        monkeypatch.setattr("src.views.employee_panel.NewEmployeeDialog.exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr("src.views.employee_panel.NewEmployeeDialog.get_employee", lambda self: employee("Anja"))
+        window._act_edit_employee.trigger()
+        assert window._schedule_model.employee_manager.get(0).name == "Anja"
+
+        monkeypatch.setattr("src.views.employee_panel.confirm", lambda *args: True)
+        window._act_remove_employee.trigger()
+        assert [person.name for _, person in window._schedule_model.all_employees()] == ["Ben"]
 
 
 class TestSaving:

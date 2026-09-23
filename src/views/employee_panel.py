@@ -4,6 +4,7 @@ from PySide6.QtCore import QPoint, QSize, Signal
 from PySide6.QtGui import QFont, QResizeEvent, Qt
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -63,29 +64,6 @@ class EmployeePanel(QWidget):
 
         self._header_layout.addWidget(self._label)
 
-        self._edit_button = QPushButton("✏️")
-        self._edit_button.setFont(font)
-        self._edit_button.setFlat(False)
-        self._edit_button.setMaximumSize(QSize(25, 25))
-        self._edit_button.setEnabled(False)
-        self._edit_button.clicked.connect(self._on_edit)
-        self._header_layout.addWidget(self._edit_button)
-
-        self._create_button = QPushButton("+")
-        self._create_button.setFont(font)
-        self._create_button.setFlat(False)
-        self._create_button.setMaximumSize(QSize(25, 25))
-        self._create_button.clicked.connect(self._on_create)
-        self._header_layout.addWidget(self._create_button)
-
-        self._remove_button = QPushButton("-")
-        self._remove_button.setFont(font)
-        self._remove_button.setFlat(False)
-        self._remove_button.setMaximumSize(QSize(25, 25))
-        self._remove_button.setEnabled(False)
-        self._remove_button.clicked.connect(self._on_remove)
-        self._header_layout.addWidget(self._remove_button)
-
         self._employee_list = QListWidget()
         self._employee_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._employee_list.setMinimumWidth(120)
@@ -104,7 +82,36 @@ class EmployeePanel(QWidget):
         self._collapse_button.clicked.connect(lambda: self.set_collapsed(True))
         self._header_layout.addWidget(self._collapse_button)
 
-        self._layout.addWidget(self._employee_list, 1)
+        self._list_frame = QFrame()
+        self._list_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        list_layout = QVBoxLayout(self._list_frame)
+        list_layout.setContentsMargins(1, 1, 1, 1)
+        list_layout.setSpacing(0)
+
+        self._add_button = QPushButton("+")
+        self._add_button.setToolTip("Mitarbeiter hinzufügen")
+        self._add_button.setFlat(True)
+        self._add_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._add_button.setFixedHeight(28)
+        self._add_button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: palette(midlight);
+                border: 1px solid palette(mid);
+                border-radius: 4px;
+                color: palette(text);
+                font-weight: bold;
+            }
+            QPushButton:hover { background-color: palette(light); }
+            QPushButton:pressed { background-color: palette(mid); }
+            """
+        )
+        self._add_button.clicked.connect(self._on_create)
+        list_layout.addWidget(self._add_button)
+
+        self._employee_list.setFrameShape(QFrame.Shape.NoFrame)
+        list_layout.addWidget(self._employee_list, 1)
+        self._layout.addWidget(self._list_frame, 1)
 
         self._rail = self._build_rail()
         self._outer_layout.addWidget(self._rail)
@@ -112,7 +119,6 @@ class EmployeePanel(QWidget):
 
         self._employees: dict[ID, Employee] = {}
         self._suppress_reorder_signal = False
-
         self._update_rail_badge()
 
     @override
@@ -240,6 +246,7 @@ class EmployeePanel(QWidget):
 
             if employee_id == current_id:
                 self._employee_list.setCurrentItem(item)
+
         self._suppress_reorder_signal = False
         self._sync_item_widths()
         self._update_rail_badge()
@@ -251,9 +258,6 @@ class EmployeePanel(QWidget):
         self.employees_reordered.emit(order)
 
     def _on_selection_changed(self, current: QListWidgetItem | None, _: QListWidgetItem) -> None:
-        self._edit_button.setEnabled(current is not None)
-        self._remove_button.setEnabled(current is not None)
-
         for i in range(self._employee_list.count()):
             item = self._employee_list.item(i)
             widget = self._employee_list.itemWidget(item)
@@ -293,8 +297,8 @@ class EmployeePanel(QWidget):
         employee_id = current_item.data(Qt.ItemDataRole.UserRole)
         employee = self._employees[employee_id]
         if confirm(f'Mitarbeiter "{employee.name}" wirklich entfernen?'):
-            self.employee_removed.emit(employee_id)
             self._employee_list.takeItem(index)
+            self.employee_removed.emit(employee_id)
 
     def _on_show_overview(self) -> None:
         current_item = self._employee_list.currentItem()
