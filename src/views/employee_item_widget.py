@@ -1,9 +1,10 @@
 from html import escape
 from typing import override
 
-from PySide6.QtGui import QColor, QFontMetrics, QResizeEvent, Qt
+from PySide6.QtGui import QFontMetrics, QResizeEvent, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
+from ..colors import Color
 from ..timespan import format_minutes
 
 _MIN_NAME_WIDTH = 40
@@ -15,8 +16,8 @@ class EmployeeItemWidget(QWidget):
         name: str,
         assigned_minutes: int,
         total_minutes: int,
-        color: QColor,
-        text_color: QColor,
+        color: Color,
+        text_color: Color,
         compact: bool = False,
         parent: QWidget | None = None,
     ) -> None:
@@ -26,7 +27,7 @@ class EmployeeItemWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         self._name = name
-        self._text_color = text_color.name()
+        self._text_color = text_color.hex
         self._compact = compact
 
         self._name_label = QLabel()
@@ -61,7 +62,7 @@ class EmployeeItemWidget(QWidget):
         self.setStyleSheet(
             f"""
             #employeeItem {{
-                background: {color.name()};
+                background: {color.hex};
                 border: 3px solid transparent;
                 border-radius: 6px;
                 padding: 2px;

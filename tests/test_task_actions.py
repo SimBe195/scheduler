@@ -48,7 +48,7 @@ def grid() -> ScheduleWidget:
 
 
 def label_point(grid: ScheduleWidget, task_id: int) -> QPoint:
-    row = grid._task_id_to_start_row[task_id]
+    row = grid._layout.bands[task_id].start_row
     return QPoint(5, row * grid.row_height + grid.row_height // 2)
 
 
@@ -80,7 +80,7 @@ class TestTaskCollapse:
                 (2, assignment(0, 1, "09:00", "12:00")),
             ]
         )
-        before_start = grid._task_id_to_start_row[1]
+        before_start = grid._layout.bands[1].start_row
         button = grid._task_toggle_buttons[0]
         assert button.text() == "▼"
         assert button.geometry().right() < grid.row_label_width
@@ -88,15 +88,15 @@ class TestTaskCollapse:
         button.click()
 
         assert button.text() == "▶"
-        assert grid._task_id_to_total_rows[0] == 1
-        assert grid._task_id_to_start_row[1] < before_start
-        assert set(grid._assignment_regions) == {2}
+        assert grid._layout.bands[0].total_rows == 1
+        assert grid._layout.bands[1].start_row < before_start
+        assert set(grid._layout.assignment_regions) == {2}
         assert set(grid._assignments) == {0, 1, 2}
 
         button.click()
         assert button.text() == "▼"
-        assert set(grid._assignment_regions) == {0, 1, 2}
-        assert grid._task_id_to_start_row[1] == before_start
+        assert set(grid._layout.assignment_regions) == {0, 1, 2}
+        assert grid._layout.bands[1].start_row == before_start
 
     def test_collapsed_row_does_not_start_an_assignment(self, grid):
         grid.set_current_employee_id(0)
@@ -117,7 +117,7 @@ class TestTaskCollapse:
                 Qt.KeyboardModifier.NoModifier,
             )
         )
-        assert grid._drag_mode.name == "NONE"
+        assert grid._drag.mode.name == "NONE"
         assert created == []
 
     def test_collapse_state_survives_refresh_and_is_separate_for_each_day(self):
@@ -172,7 +172,7 @@ class TestDoubleClickEditsTheTask:
                 return QDialog.DialogCode.Rejected
 
         monkeypatch.setattr("src.views.schedule_widget.EditAssignmentDialog", FakeDialog)
-        rect = grid._assignment_regions[0]
+        rect = grid._layout.assignment_regions[0]
         double_click(grid, QPoint(int(rect.center().x()), int(rect.center().y())))
 
         assert task_asks == []
@@ -521,7 +521,7 @@ class TestTimeLabelsClearTheButton:
     def half_label(self) -> float:
         from PySide6.QtGui import QFont, QFontMetrics
 
-        from src.views.schedule_widget import TIME_LABEL_SAMPLE
+        from src.views.schedule_layout import TIME_LABEL_SAMPLE
 
         return QFontMetrics(QFont()).horizontalAdvance(TIME_LABEL_SAMPLE) / 2
 
@@ -532,7 +532,8 @@ class TestTimeLabelsClearTheButton:
 
     def test_the_column_minimum_is_derived_from_the_label(self):
         """Hard-coding it would silently stop clearing if the font changed."""
-        from src.views.schedule_widget import LABEL_CLEARANCE_PX, ScheduleWidget
+        from src.views.schedule_layout import LABEL_CLEARANCE_PX
+        from src.views.schedule_widget import ScheduleWidget
 
         widget = ScheduleWidget()
         widget.set_tasks([])
@@ -543,7 +544,7 @@ class TestTimeLabelsClearTheButton:
     @pytest.mark.parametrize("task_name", ["Vorb", "Kasse", "Kassenaufsicht Eingang Nord"])
     def test_a_visible_gap_is_left_at_any_width(self, panel, task_name):
         """Not merely non-overlapping - there has to be air between them."""
-        from src.views.schedule_widget import LABEL_CLEARANCE_PX
+        from src.views.schedule_layout import LABEL_CLEARANCE_PX
 
         panel.set_tasks(Weekday.MONDAY, [(0, task(task_name, [slot("08:00", "16:00", 0, 3)]))])
         QApplication.processEvents()
@@ -552,7 +553,7 @@ class TestTimeLabelsClearTheButton:
         assert self.right_inset(panel) - grid.label_overhang() >= LABEL_CLEARANCE_PX
 
     def test_a_visible_gap_is_left_with_no_tasks_at_all(self, panel):
-        from src.views.schedule_widget import LABEL_CLEARANCE_PX
+        from src.views.schedule_layout import LABEL_CLEARANCE_PX
 
         panel.set_tasks(Weekday.MONDAY, [])
         QApplication.processEvents()

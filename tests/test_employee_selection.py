@@ -12,13 +12,14 @@ from PySide6.QtCore import Qt, QTime
 from PySide6.QtWidgets import QDialog
 
 from src.schedule_model import ScheduleModel
-from src.timespan import Timespan
+from src.timespan import Time, Timespan
 from src.types import Weekday
 from src.views.day_selection_panel import DaySelectionPanel
 from src.views.edit_assignment_dialog import EditAssignmentDialog
 from src.views.employee_indicator import NO_SELECTION_TEXT, EmployeeIndicator, employee_badge_text
 from src.views.employee_panel import EmployeePanel
 from src.views.main_window import MainWindow
+from src.views.qt_adapters import from_qtime
 from src.views.schedule_widget import ScheduleWidget
 
 from .conftest import assignment, employee, slot, span, task
@@ -249,9 +250,9 @@ class TestAssignmentDialogEmployeeChoice:
         return EditAssignmentDialog(
             employees=[(0, employee("Anna")), (1, employee("Ben"))],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
             employee_id=employee_id,
         )
 
@@ -277,9 +278,9 @@ class TestAssignmentDialogEmployeeChoice:
         dialog = EditAssignmentDialog(
             employees=[],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
         )
         assert dialog.get_employee_id() is None
 
@@ -289,9 +290,9 @@ class TestAssignmentDialogEmployeeChoice:
         dialog = EditAssignmentDialog(
             employees=[],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
         )
         dialog._on_accept()
 
@@ -402,9 +403,9 @@ class TestDialogKeepsYourWorkOnRefusal:
         return EditAssignmentDialog(
             employees=[(0, employee("Anna")), (1, employee("Ben"))],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
             employee_id=1,
             note=note,
             assignment_error=lambda employee_id, timespan: error,
@@ -436,7 +437,7 @@ class TestDialogKeepsYourWorkOnRefusal:
         dialog._on_accept()
 
         assert dialog.get_note() == "Wichtige Notiz"
-        assert dialog.get_timespan() == Timespan(QTime(10, 0), QTime(12, 0))
+        assert dialog.get_timespan() == Timespan(Time.of(10), Time.of(12))
         assert dialog.get_employee_id() == 1
 
     def test_it_can_be_corrected_and_then_accepted(self, monkeypatch):
@@ -447,9 +448,9 @@ class TestDialogKeepsYourWorkOnRefusal:
         dialog = EditAssignmentDialog(
             employees=[(0, employee("Anna"))],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
             assignment_error=lambda employee_id, timespan: errors.pop(0),
         )
 
@@ -469,9 +470,9 @@ class TestDialogKeepsYourWorkOnRefusal:
         dialog = EditAssignmentDialog(
             employees=[(0, employee("Anna"))],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
         )
         dialog._on_accept()
 
@@ -512,9 +513,9 @@ class TestDropdownColours:
         return EditAssignmentDialog(
             employees=[(0, employee("Anna", color="#ff5500")), (1, employee("Ben", color="#55ffff"))],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
         )
 
     def test_each_entry_carries_its_employee_colour(self):
@@ -551,9 +552,9 @@ class TestDropdownColours:
         dialog = EditAssignmentDialog(
             employees=[],
             task_name="Kasse",
-            slot=Timespan(QTime(8, 0), QTime(16, 0)),
-            start=QTime(9, 0),
-            end=QTime(12, 0),
+            slot=Timespan(Time.of(8), Time.of(16)),
+            start=Time.of(9),
+            end=Time.of(12),
         )
         dialog.show()
         assert not dialog._employee_swatch.isVisible()
@@ -570,7 +571,6 @@ class TestDropdownColours:
 
 
 class TestTimeArrowsStepMinutes:
-
     def _widget(self):
         from src.views.time_edit_widget import TimeEditWidget
 
@@ -652,15 +652,15 @@ class TestTimeFieldsAreNotRangeTrapped:
     or 12:50 on the way, and a constrained field rejects both.
     """
 
-    SLOT = Timespan(QTime(11, 50), QTime(12, 45))
+    SLOT = Timespan(Time.of(11, 50), Time.of(12, 45))
 
     def _dialog(self, error=None) -> EditAssignmentDialog:
         return EditAssignmentDialog(
             employees=[(0, employee("Anna"))],
             task_name="Kasse",
             slot=self.SLOT,
-            start=QTime(11, 50),
-            end=QTime(12, 45),
+            start=Time.of(11, 50),
+            end=Time.of(12, 45),
             assignment_error=error,
         )
 
@@ -675,8 +675,8 @@ class TestTimeFieldsAreNotRangeTrapped:
 
     def test_the_fields_are_not_limited_to_the_slot(self):
         dialog = self._dialog()
-        assert dialog._start_edit.minimumTime() < self.SLOT.start
-        assert dialog._end_edit.maximumTime() > self.SLOT.end
+        assert from_qtime(dialog._start_edit.minimumTime()) < self.SLOT.start
+        assert from_qtime(dialog._end_edit.maximumTime()) > self.SLOT.end
 
     @pytest.mark.parametrize("section", ["HourSection", "MinuteSection"])
     def test_both_arrows_work_from_the_start(self, section):
@@ -754,11 +754,11 @@ class TestTimeslotDialogIsNotRangeTrapped:
         return NewTimeslotDialog()
 
     def test_the_fields_are_not_limited_to_the_day_window(self):
-        from src.views.schedule_widget import TIME_END, TIME_START
+        from src.views.schedule_layout import TIME_END, TIME_START
 
         dialog = self._dialog()
-        assert dialog._start_time_input.minimumTime() < TIME_START
-        assert dialog._end_time_input.maximumTime() > TIME_END
+        assert from_qtime(dialog._start_time_input.minimumTime()) < TIME_START
+        assert from_qtime(dialog._end_time_input.maximumTime()) > TIME_END
 
     def test_the_window_edges_can_be_typed(self):
         dialog = self._dialog()

@@ -87,10 +87,7 @@ class TaskEntryDialog(QDialog):
         self.adjustSize()
 
     def _slot_key(self, slot: GroupTimespan) -> tuple[int, int]:
-        return (
-            slot.start.hour() * 60 + slot.start.minute(),
-            slot.end.hour() * 60 + slot.end.minute(),
-        )
+        return (slot.start.minutes, slot.end.minutes)
 
     def _slot_at_index(self, index: int) -> GroupTimespan:
         return self._timeslot_list.item(index).data(Qt.ItemDataRole.UserRole)

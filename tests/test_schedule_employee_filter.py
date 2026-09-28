@@ -27,7 +27,7 @@ def _employee_actions(panel: DaySelectionPanel):
 def test_filter_sits_beside_the_assignment_indicator():
     panel = _panel()
     panel.show()
-    QApplication.instance().processEvents()
+    QApplication.processEvents()
 
     indicator = panel._employee_indicator
     button = panel._employee_filter_button
@@ -41,20 +41,20 @@ def test_filter_hides_bars_and_compacts_rows_on_every_day():
     panel = _panel()
     monday = panel._schedule_views[Weekday.MONDAY]
     tuesday = panel._schedule_views[Weekday.TUESDAY]
-    assert monday._task_id_to_total_rows[0] == 3
+    assert monday._layout.bands[0].total_rows == 3
 
     _employee_actions(panel)["Ben"].trigger()
 
     for view in (monday, tuesday):
-        assert set(view._assignment_regions) == {0}
-        assert view._task_id_to_total_rows[0] == 2
+        assert set(view._layout.assignment_regions) == {0}
+        assert view._layout.bands[0].total_rows == 2
         assert set(view._assignments) == {0, 1}
-        assert view._assignment_at_point(view._assignment_regions[0].center()) == 0
+        assert view._layout.assignment_at(view._layout.assignment_regions[0].center().toPoint()) == 0
     assert panel._employee_filter_button.text() == "Mitarbeiter (1/2)"
 
     panel.clear_employee_filter()
-    assert set(monday._assignment_regions) == {0, 1}
-    assert monday._task_id_to_total_rows[0] == 3
+    assert set(monday._layout.assignment_regions) == {0, 1}
+    assert monday._layout.bands[0].total_rows == 3
     assert all(action.isChecked() for action in _employee_actions(panel).values())
 
 
@@ -63,7 +63,7 @@ def test_alle_keine_and_new_employees_follow_warning_filter_pattern():
     menu = panel._employee_filter_menu
 
     next(action for action in menu.actions() if action.text() == "Keine").trigger()
-    assert panel._schedule_views[Weekday.MONDAY]._assignment_regions == {}
+    assert panel._schedule_views[Weekday.MONDAY]._layout.assignment_regions == {}
     assert panel._employee_filter_button.text() == "Mitarbeiter (0/2)"
     assert panel._reset_employee_filter_button.isEnabled()
 
@@ -72,7 +72,7 @@ def test_alle_keine_and_new_employees_follow_warning_filter_pattern():
     assert panel._employee_filter_button.text() == "Mitarbeiter (1/3)"
 
     next(action for action in menu.actions() if action.text() == "Alle").trigger()
-    assert set(panel._schedule_views[Weekday.MONDAY]._assignment_regions) == {0, 1}
+    assert set(panel._schedule_views[Weekday.MONDAY]._layout.assignment_regions) == {0, 1}
     assert not panel._reset_employee_filter_button.isEnabled()
 
 

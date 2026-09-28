@@ -47,7 +47,7 @@ class TestEmployeeActions:
         window._refresh_employee_panel()
         window.resize(900, 400)
         window.show()
-        QApplication.instance().processEvents()
+        QApplication.processEvents()
 
         button = panel._add_button
         assert button.isVisible()
@@ -60,7 +60,7 @@ class TestEmployeeActions:
         scrollbar = panel._employee_list.verticalScrollBar()
         assert scrollbar.maximum() > 0
         scrollbar.setValue(scrollbar.maximum())
-        QApplication.instance().processEvents()
+        QApplication.processEvents()
         assert button.isVisible()
         assert button.y() + button.height() <= panel._employee_list.y()
 
@@ -72,7 +72,10 @@ class TestEmployeeActions:
         window._act_new_employee.trigger()
 
         assert [person.name for _, person in window._schedule_model.all_employees()] == [
-            "Anna", "Ben", "Clara", "Clara"
+            "Anna",
+            "Ben",
+            "Clara",
+            "Clara",
         ]
 
     def test_edit_and_remove_menu_actions_follow_selection(self, window, monkeypatch):

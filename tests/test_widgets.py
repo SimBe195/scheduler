@@ -4,8 +4,10 @@ import pytest
 from PySide6.QtCore import QTime
 
 from src.assignment import Assignment
-from src.timespan import STEP_MINUTES, is_aligned
-from src.views.schedule_widget import TIME_END, TIME_START, ScheduleWidget
+from src.timespan import STEP_MINUTES
+from src.views.qt_adapters import to_qtime
+from src.views.schedule_layout import TIME_END, TIME_START
+from src.views.schedule_widget import ScheduleWidget
 from src.views.task_entry_dialog import TaskEntryDialog
 from src.views.time_edit_widget import TimeEditWidget
 
@@ -21,52 +23,52 @@ class TestTimeEditWidgetSnapsToFiveMinutes:
     @pytest.mark.parametrize("typed,expected", [("08:01", "08:00"), ("08:03", "08:05"), ("08:07", "08:05")])
     def test_a_typed_value_is_snapped_on_read(self, typed, expected):
         widget = TimeEditWidget()
-        # setTime is what a typed value ultimately lands in.
-        widget.setTime(time(typed))
-        assert widget.time() == time(expected)
+        # set_value is what a typed value ultimately lands in.
+        widget.set_value(time(typed))
+        assert widget.value() == time(expected)
 
     @pytest.mark.parametrize("minute", range(60))
     def test_no_minute_can_produce_an_unaligned_read(self, minute):
         widget = TimeEditWidget()
         widget.setTime(QTime(9, minute))
-        assert is_aligned(widget.time())
+        assert widget.value().is_aligned()
 
     def test_stepping_up_moves_one_increment(self):
         widget = TimeEditWidget()
-        widget.setTime(time("09:00"))
+        widget.set_value(time("09:00"))
         widget.setCurrentSection(TimeEditWidget.Section.MinuteSection)
         widget.stepBy(1)
-        assert widget.time() == time("09:05")
+        assert widget.value() == time("09:05")
 
     def test_stepping_down_moves_one_increment(self):
         widget = TimeEditWidget()
-        widget.setTime(time("09:05"))
+        widget.set_value(time("09:05"))
         widget.setCurrentSection(TimeEditWidget.Section.MinuteSection)
         widget.stepBy(-1)
-        assert widget.time() == time("09:00")
+        assert widget.value() == time("09:00")
 
     def test_stepping_respects_the_maximum(self):
         widget = TimeEditWidget()
-        widget.setMinimumTime(time("08:00"))
-        widget.setMaximumTime(time("09:00"))
-        widget.setTime(time("09:00"))
+        widget.setMinimumTime(to_qtime(time("08:00")))
+        widget.setMaximumTime(to_qtime(time("09:00")))
+        widget.set_value(time("09:00"))
         widget.setCurrentSection(TimeEditWidget.Section.MinuteSection)
         widget.stepBy(1)
-        assert widget.time() <= time("09:00")
+        assert widget.value() <= time("09:00")
 
     def test_stepping_respects_the_minimum(self):
         widget = TimeEditWidget()
-        widget.setMinimumTime(time("08:00"))
-        widget.setMaximumTime(time("09:00"))
-        widget.setTime(time("08:00"))
+        widget.setMinimumTime(to_qtime(time("08:00")))
+        widget.setMaximumTime(to_qtime(time("09:00")))
+        widget.set_value(time("08:00"))
         widget.setCurrentSection(TimeEditWidget.Section.MinuteSection)
         widget.stepBy(-1)
-        assert widget.time() >= time("08:00")
+        assert widget.value() >= time("08:00")
 
     def test_the_increment_is_configurable(self):
         widget = TimeEditWidget(increment_minutes=15)
-        widget.setTime(time("09:07"))
-        assert widget.time() == time("09:00")
+        widget.set_value(time("09:07"))
+        assert widget.value() == time("09:00")
 
     def test_default_increment_matches_the_model(self):
         assert TimeEditWidget()._increment_minutes == STEP_MINUTES
@@ -116,17 +118,17 @@ class TestScheduleWidgetGeometry:
         """_time_from_x divides by this."""
         widget.resize(1, 400)
         assert widget.grid_width >= 1
-        widget._time_from_x(0)
+        widget._layout.time_from_x(0)
 
     def test_grid_width_survives_a_very_long_task_name(self, widget):
         widget.set_tasks([(0, task("X" * 400, [slot("08:00", "16:00")]))])
         widget.resize(300, 400)
         assert widget.grid_width >= 1
-        widget._time_from_x(50)
+        widget._layout.time_from_x(50)
 
     def test_time_from_x_is_clamped_to_the_day(self, widget):
-        assert widget._time_from_x(-10_000) == TIME_START
-        assert widget._time_from_x(10_000) == TIME_END
+        assert widget._layout.time_from_x(-10_000) == TIME_START
+        assert widget._layout.time_from_x(10_000) == TIME_END
 
     def test_rows_are_allocated_per_task(self, widget):
         widget.set_tasks(
@@ -135,12 +137,12 @@ class TestScheduleWidgetGeometry:
                 (1, task("B", [slot("08:00", "12:00", 1, 2)])),
             ]
         )
-        assert widget._task_id_to_start_row[0] == 0
-        assert widget._task_id_to_start_row[1] == widget._task_id_to_total_rows[0]
+        assert widget._layout.bands[0].start_row == 0
+        assert widget._layout.bands[1].start_row == widget._layout.bands[0].total_rows
 
     def test_assignments_get_a_hit_test_region(self, widget):
         widget.set_assignments([(0, Assignment(employee_id=0, task_id=0, timespan=span("09:00", "12:00")))])
-        assert 0 in widget._assignment_regions
+        assert 0 in widget._layout.assignment_regions
 
     def test_overlapping_assignments_land_on_different_rows(self, widget):
         widget.set_assignments(
@@ -149,7 +151,7 @@ class TestScheduleWidgetGeometry:
                 (1, Assignment(employee_id=0, task_id=0, timespan=span("10:00", "13:00"))),
             ]
         )
-        first, second = widget._assignment_regions[0], widget._assignment_regions[1]
+        first, second = widget._layout.assignment_regions[0], widget._layout.assignment_regions[1]
         assert not first.intersects(second)
 
     def test_assignments_stay_inside_their_task_band(self, widget):
@@ -167,16 +169,16 @@ class TestScheduleWidgetGeometry:
             ]
         )
 
-        band_top = widget._task_id_to_start_row[0] * widget.row_height
-        band_bottom = band_top + widget._task_id_to_total_rows[0] * widget.row_height
+        band_top = widget._layout.bands[0].start_row * widget.row_height
+        band_bottom = band_top + widget._layout.bands[0].total_rows * widget.row_height
 
-        for region in widget._assignment_regions.values():
+        for region in widget._layout.assignment_regions.values():
             assert region.top() >= band_top
             assert region.bottom() <= band_bottom
 
     def test_an_empty_widget_has_a_usable_height(self):
         widget = ScheduleWidget()
-        assert widget._content_height() > 0
+        assert widget._layout.content_height() > 0
 
     def test_bar_geometry_is_rebuilt_when_the_widget_resizes(self, widget):
         """The cached rectangles are in pixels. MainWindow no longer refreshes
@@ -186,11 +188,11 @@ class TestScheduleWidgetGeometry:
 
         widget.resize(1000, 400)
         widget.repaint()
-        wide = widget._assignment_regions[0].right()
+        wide = widget._layout.assignment_regions[0].right()
 
         widget.resize(500, 400)
         widget.repaint()
-        narrow = widget._assignment_regions[0].right()
+        narrow = widget._layout.assignment_regions[0].right()
 
         assert narrow < wide
 

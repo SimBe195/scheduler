@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..timespan import GroupTimespan, Timespan
-from .schedule_widget import TIME_END, TIME_START
+from .schedule_layout import TIME_END, TIME_START
 from .time_edit_widget import TimeEditWidget
 
 
@@ -34,18 +34,18 @@ class NewTimeslotDialog(QDialog):
 
         self._start_time_input = TimeEditWidget()
         self._start_time_input.setDisplayFormat("HH:mm")
-        self._start_time_input.setTime(TIME_START)
+        self._start_time_input.set_value(TIME_START)
         self._start_time_input.setMaximumWidth(80)
         if slot is not None:
-            self._start_time_input.setTime(slot.start)
+            self._start_time_input.set_value(slot.start)
         form_layout.addRow(QLabel("Start:"), self._start_time_input)
 
         self._end_time_input = TimeEditWidget()
         self._end_time_input.setDisplayFormat("HH:mm")
-        self._end_time_input.setTime(TIME_END)
+        self._end_time_input.set_value(TIME_END)
         self._end_time_input.setMaximumWidth(80)
         if slot is not None:
-            self._end_time_input.setTime(slot.end)
+            self._end_time_input.set_value(slot.end)
         form_layout.addRow(QLabel("Ende:"), self._end_time_input)
 
         self._min_people_input = QSpinBox()
@@ -79,15 +79,14 @@ class NewTimeslotDialog(QDialog):
         self._other_slots = other_slots or []
 
     def _on_accept(self) -> None:
-        if self._start_time_input.time() >= self._end_time_input.time():
+        if self._start_time_input.value() >= self._end_time_input.value():
             QMessageBox.warning(self, "Ungültige Zeiteingabe", "Startzeit muss vor Endzeit liegen.")
             return
-        if self._start_time_input.time() < TIME_START or self._end_time_input.time() > TIME_END:
+        if self._start_time_input.value() < TIME_START or self._end_time_input.value() > TIME_END:
             QMessageBox.warning(
                 self,
                 "Außerhalb des Tagesfensters",
-                f"Zeitslots müssen zwischen {TIME_START.toString('HH:mm')} und "
-                f"{TIME_END.toString('HH:mm')} Uhr liegen.",
+                f"Zeitslots müssen zwischen {TIME_START} und {TIME_END} Uhr liegen.",
             )
             return
         if self._min_people_input.value() > self._max_people_input.value():
@@ -98,7 +97,7 @@ class NewTimeslotDialog(QDialog):
             )
             return
 
-        timespan = Timespan(self._start_time_input.time(), self._end_time_input.time())
+        timespan = Timespan(self._start_time_input.value(), self._end_time_input.value())
         for other_slot in self._other_slots:
             if timespan.overlaps(other_slot):
                 QMessageBox.warning(
@@ -112,8 +111,8 @@ class NewTimeslotDialog(QDialog):
 
     def get_timeslot(self) -> GroupTimespan:
         return GroupTimespan(
-            start=self._start_time_input.time(),
-            end=self._end_time_input.time(),
+            start=self._start_time_input.value(),
+            end=self._end_time_input.value(),
             min_people=self._min_people_input.value(),
             max_people=self._max_people_input.value(),
         )

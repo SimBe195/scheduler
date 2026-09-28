@@ -1,9 +1,9 @@
 import json
 
 import pytest
-from PySide6.QtGui import QColor
 
 from src.assignment import Assignment
+from src.colors import DEFAULT_EMPLOYEE_COLOR
 from src.io.serialize import (
     CURRENT_FORMAT_VERSION,
     ScheduleFileError,
@@ -48,7 +48,7 @@ class TestRoundTrip:
 
     def test_employee_colors_survive(self, populated):
         restored = roundtrip(populated)
-        assert [e.color.name() for _, e in restored.all_employees()] == ["#ff0000", "#00ff00"]
+        assert [e.color.hex for _, e in restored.all_employees()] == ["#ff0000", "#00ff00"]
 
     def test_employee_ids_are_preserved(self, populated):
         assert [id for id, _ in roundtrip(populated).all_employees()] == [0, 1]
@@ -301,7 +301,7 @@ def test_colors_default_when_absent():
         "days": {"Montag": {"tasks": [], "assignments": []}},
     }
     model, _ = load_schedule_model(data)
-    assert model.all_employees()[0][1].color == QColor("red")
+    assert model.all_employees()[0][1].color == DEFAULT_EMPLOYEE_COLOR
 
 
 def test_notes_default_to_empty(populated):

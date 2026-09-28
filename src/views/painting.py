@@ -1,9 +1,13 @@
-"""Drawing helpers shared by the schedule grid and PDF exporter."""
+"""Drawing helpers shared by the schedule grid and PDF exporter.
 
-from PySide6.QtCore import QRectF, QTime
+Lives with the views because it paints: the modules in ``src`` above it are
+the Qt-free model.
+"""
+
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, Qt
 
-from .timespan import Timespan
+from ..timespan import Time, Timespan
 
 NOTE_BACKGROUND = QColor(255, 235, 80)
 _NOTE_PADDING_X = 2
@@ -12,8 +16,8 @@ _NOTE_PADDING_Y = 2
 
 def rect_for_timespan(
     timespan: Timespan,
-    day_start: QTime,
-    day_end: QTime,
+    day_start: Time,
+    day_end: Time,
     start_row: int,
     row_height: int,
     grid_width: int,
@@ -22,11 +26,11 @@ def rect_for_timespan(
     top_offset: int = 0,
 ) -> QRectF:
     """Map a timespan and a row band onto a pixel rectangle."""
-    day_minutes = day_start.secsTo(day_end) / 60
+    day_minutes = day_start.minutes_until(day_end)
     if day_minutes <= 0:
         day_minutes = 1
 
-    minutes_from_start = day_start.secsTo(timespan.start) / 60
+    minutes_from_start = day_start.minutes_until(timespan.start)
     duration_minutes = timespan.total_minutes()
 
     return QRectF(

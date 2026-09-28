@@ -1,14 +1,12 @@
 import pytest
-from PySide6.QtCore import QTime
 
 from src.timespan import (
+    LAST_MINUTE_OF_DAY,
     STEP_MINUTES,
     GroupTimespan,
+    Time,
     Timespan,
     format_minutes,
-    is_aligned,
-    minutes_of_day,
-    snap_to_step,
 )
 
 from .conftest import span, time
@@ -29,8 +27,8 @@ class TestBasics:
     def test_contains_is_half_open(self, moment, expected):
         assert span("08:00", "10:00").contains(time(moment)) is expected
 
-    def test_minutes_of_day(self):
-        assert minutes_of_day(time("08:30")) == 510
+    def test_minutes_since_midnight(self):
+        assert time("08:30").minutes == 510
 
 
 class TestOverlap:
@@ -96,25 +94,23 @@ class TestSnapping:
         ],
     )
     def test_snap_to_nearest_step(self, raw, expected):
-        assert snap_to_step(time(raw)) == time(expected)
+        assert time(raw).snapped() == time(expected)
 
-    def test_snapping_never_produces_an_invalid_time(self):
-        # Rounding 23:59 up would be QTime(24, 0), which is invalid.
-        snapped = snap_to_step(QTime(23, 59))
-        assert snapped.isValid()
-        assert snapped == QTime(23, 59)
+    def test_snapping_never_runs_past_midnight(self):
+        # Rounding 23:59 up would be 24:00, which is not a time of day.
+        assert Time(LAST_MINUTE_OF_DAY).snapped() == Time(LAST_MINUTE_OF_DAY)
 
     def test_snapping_is_idempotent(self):
-        once = snap_to_step(time("08:03"))
-        assert snap_to_step(once) == once
+        once = time("08:03").snapped()
+        assert once.snapped() == once
 
     @pytest.mark.parametrize("aligned", ["08:00", "08:05", "23:55"])
     def test_is_aligned_true(self, aligned):
-        assert is_aligned(time(aligned))
+        assert time(aligned).is_aligned()
 
     @pytest.mark.parametrize("misaligned", ["08:01", "08:04", "23:59"])
     def test_is_aligned_false(self, misaligned):
-        assert not is_aligned(time(misaligned))
+        assert not time(misaligned).is_aligned()
 
     def test_timespan_alignment_needs_both_ends(self):
         assert span("08:00", "09:00").is_aligned()

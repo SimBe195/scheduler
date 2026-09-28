@@ -10,15 +10,14 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QTime
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
 from src.assignment import Assignment
+from src.colors import Color
 from src.employee import Employee
 from src.schedule_model import ScheduleModel
 from src.task import Task
-from src.timespan import GroupTimespan, Timespan
+from src.timespan import GroupTimespan, Time, Timespan
 from src.types import Weekday
 
 
@@ -55,9 +54,8 @@ def _isolated_settings(tmp_path, monkeypatch, qt_app):
     monkeypatch.setattr(MainWindow, "_settings", staticmethod(settings))
 
 
-def time(text: str) -> QTime:
-    hours, minutes = text.split(":")
-    return QTime(int(hours), int(minutes))
+def time(text: str) -> Time:
+    return Time.parse(text)
 
 
 def span(start: str, end: str) -> Timespan:
@@ -69,7 +67,7 @@ def slot(start: str, end: str, min_people: int = 0, max_people: int = 5) -> Grou
 
 
 def employee(name: str = "Anna", hours: float = 10, color: str = "red") -> Employee:
-    return Employee(name=name, total_minutes=int(hours * 60), color=QColor(color))
+    return Employee(name=name, total_minutes=int(hours * 60), color=Color.parse(color))
 
 
 def task(name: str = "Kasse", slots: list[GroupTimespan] | None = None) -> Task:

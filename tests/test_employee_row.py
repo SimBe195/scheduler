@@ -1,7 +1,6 @@
 """One row of the employee list."""
 
-from PySide6.QtGui import QColor
-
+from src.colors import Color
 from src.views.employee_item_widget import EmployeeItemWidget
 
 
@@ -11,8 +10,8 @@ class TestEmployeeItemWidget:
             name=name,
             assigned_minutes=120,
             total_minutes=1200,
-            color=QColor("#cc3333"),
-            text_color=QColor("#ffffff"),
+            color=Color.parse("#cc3333"),
+            text_color=Color.parse("#ffffff"),
             compact=compact,
         )
 

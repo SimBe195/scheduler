@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 
-from PySide6.QtGui import QColor
+from .colors import Color
 
 
 @dataclass
 class Employee:
     name: str
     total_minutes: int
-    color: QColor
+    color: Color

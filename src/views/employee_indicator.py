@@ -1,7 +1,7 @@
-from PySide6.QtGui import QColor, Qt
+from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
-from ..colors import legible_text_color
+from ..colors import Color, legible_text_color
 from ..employee import Employee
 
 NO_SELECTION_TEXT = "kein Mitarbeiter ausgewählt"
@@ -71,7 +71,7 @@ class EmployeeIndicator(QWidget):
 
         self._chip.setText(employee.name)
         self._chip.setStyleSheet(
-            _CHIP_STYLE.format(background=employee.color.name(), text=legible_text_color(employee.color).name())
+            _CHIP_STYLE.format(background=employee.color.hex, text=legible_text_color(employee.color).hex)
         )
         self.setToolTip(f"Neue Zuteilungen werden für {employee.name} angelegt.")
 
@@ -87,10 +87,5 @@ def employee_badge_text(employee: Employee) -> str:
     return employee.name.strip()[:2]
 
 
-def badge_stylesheet(color: QColor) -> str:
-    return (
-        f"background-color: {color.name()};"
-        f" color: {legible_text_color(color).name()};"
-        " border-radius: 3px;"
-        " padding: 2px;"
-    )
+def badge_stylesheet(color: Color) -> str:
+    return f"background-color: {color.hex}; color: {legible_text_color(color).hex}; border-radius: 3px; padding: 2px;"

@@ -13,7 +13,9 @@ from src.assignment import Assignment
 from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import Weekday
-from src.views.schedule_widget import TIME_END, TIME_START, DragMode, ScheduleWidget
+from src.views.drag_state import DragMode
+from src.views.schedule_layout import TIME_END, TIME_START
+from src.views.schedule_widget import ScheduleWidget
 
 from .conftest import employee, slot, span, task, time
 
@@ -77,11 +79,11 @@ class Grid:
         self.widget = widget
 
     def pixels_for(self, minutes: float) -> int:
-        day_minutes = TIME_START.secsTo(TIME_END) / 60
+        day_minutes = TIME_START.minutes_until(TIME_END)
         return int(minutes * self.widget.grid_width / day_minutes)
 
     def rect(self, assignment_id: int):
-        return self.widget._assignment_regions[assignment_id]
+        return self.widget._layout.assignment_regions[assignment_id]
 
     def body(self, assignment_id: int) -> QPoint:
         rect = self.rect(assignment_id)
@@ -213,7 +215,7 @@ class TestResizing:
         assert edits[0][1].timespan == span("10:00", "12:00")
 
     def test_resizing_the_end_cannot_pass_the_start(self, grid, edits):
-        """QTime arithmetic wraps at midnight; the clamp must not."""
+        """A long drag must clamp at the start, not run off the end of the day."""
         drag(grid.widget, grid.right_edge(0), grid.shifted(grid.right_edge(0), minutes=-600))
         assert edits[0][1].timespan == span("09:00", "09:05")
 
@@ -241,7 +243,7 @@ class TestRestacking:
         )
 
     def test_overlapping_bars_start_on_separate_rows(self, stacked):
-        assert stacked.widget._assignment_rows == {0: 0, 1: 1}
+        assert stacked.widget._layout.assignment_rows == {0: 0, 1: 1}
 
     def test_dragging_up_swaps_with_the_bar_above(self, stacked):
         reorders = []
@@ -249,12 +251,12 @@ class TestRestacking:
 
         drag(stacked.widget, stacked.body(1), stacked.shifted(stacked.body(1), rows=-1))
 
-        assert stacked.widget._assignment_rows == {1: 0, 0: 1}
+        assert stacked.widget._layout.assignment_rows == {1: 0, 0: 1}
         assert reorders == [[1, 0]]
 
     def test_dragging_down_swaps_with_the_bar_below(self, stacked):
         drag(stacked.widget, stacked.body(0), stacked.shifted(stacked.body(0), rows=1))
-        assert stacked.widget._assignment_rows == {1: 0, 0: 1}
+        assert stacked.widget._layout.assignment_rows == {1: 0, 0: 1}
 
     def test_a_pure_restack_does_not_change_the_times(self, stacked):
         edits = []
@@ -273,12 +275,12 @@ class TestRestacking:
                 (1, task("Lager", [slot("08:00", "16:00", 0, 3)])),
             ],
         )
-        band_rows = grid.widget._task_id_to_total_rows[0]
+        band_rows = grid.widget._layout.bands[0].total_rows
 
         press(grid.widget, grid.body(0))
         move(grid.widget, grid.shifted(grid.body(0), rows=10))
 
-        assert grid.widget._drag_preview_row == band_rows - 1
+        assert grid.widget._drag.preview_row == band_rows - 1
 
         release(grid.widget, grid.shifted(grid.body(0), rows=10))
         assert grid.widget._assignments[0].task_id == 0
@@ -316,7 +318,7 @@ class TestInvalidDrops:
         press(guarded.widget, guarded.body(0))
         move(guarded.widget, guarded.shifted(guarded.body(0), minutes=240))
 
-        assert guarded.widget._drag_preview_valid is False
+        assert guarded.widget._drag.preview_valid is False
 
     def test_an_invalid_drop_emits_nothing(self, guarded):
         edits = []
@@ -353,20 +355,20 @@ class TestDragThreshold:
     def test_the_drag_state_is_cleared_after_a_release(self, grid):
         drag(grid.widget, grid.body(0), grid.shifted(grid.body(0), minutes=60))
 
-        assert grid.widget._drag_mode is DragMode.NONE
-        assert grid.widget._ghost_rect is None
-        assert grid.widget._drag_origin_timespan is None
+        assert grid.widget._drag.mode is DragMode.NONE
+        assert grid.widget._drag.ghost_rect is None
+        assert grid.widget._drag.origin_timespan is None
 
     def test_the_drag_state_is_cleared_after_an_invalid_drop(self, grid):
         grid.widget.set_placement_validator(lambda i, a: "nicht möglich")
         drag(grid.widget, grid.body(0), grid.shifted(grid.body(0), minutes=60))
 
-        assert grid.widget._drag_mode is DragMode.NONE
-        assert grid.widget._ghost_rect is None
+        assert grid.widget._drag.mode is DragMode.NONE
+        assert grid.widget._drag.ghost_rect is None
 
     def test_a_right_click_does_not_start_a_drag(self, grid):
         grid.widget.mousePressEvent(_event(QMouseEvent.Type.MouseButtonPress, grid.body(0), Qt.MouseButton.RightButton))
-        assert grid.widget._drag_mode is DragMode.NONE
+        assert grid.widget._drag.mode is DragMode.NONE
 
 
 class TestCreateStillWorks:
@@ -562,25 +564,25 @@ class TestDragLabel:
     """A small box by the pointer, rather than text crammed into the bar."""
 
     def test_no_label_when_nothing_is_being_dragged(self, grid):
-        assert grid.widget._drag_label_text() is None
+        assert grid.widget._drag.label_text() is None
 
     def test_moving_shows_the_whole_timespan(self, grid):
         press(grid.widget, grid.body(0))
         move(grid.widget, grid.shifted(grid.body(0), minutes=60))
 
-        assert grid.widget._drag_label_text() == "10:00 - 13:00"
+        assert grid.widget._drag.label_text() == "10:00 - 13:00"
 
     def test_resizing_the_start_shows_only_the_start(self, grid):
         press(grid.widget, grid.left_edge(0))
         move(grid.widget, grid.shifted(grid.left_edge(0), minutes=-30))
 
-        assert grid.widget._drag_label_text() == "08:30"
+        assert grid.widget._drag.label_text() == "08:30"
 
     def test_resizing_the_end_shows_only_the_end(self, grid):
         press(grid.widget, grid.right_edge(0))
         move(grid.widget, grid.shifted(grid.right_edge(0), minutes=45))
 
-        assert grid.widget._drag_label_text() == "12:45"
+        assert grid.widget._drag.label_text() == "12:45"
 
     def test_creating_shows_the_timespan(self):
         grid = build_grid([])
@@ -591,7 +593,7 @@ class TestDragLabel:
         press(grid.widget, start)
         move(grid.widget, QPoint(start.x() + grid.pixels_for(120), row_y))
 
-        label = grid.widget._drag_label_text()
+        label = grid.widget._drag.label_text()
         assert label is not None and " - " in label
 
     def test_reordering_tasks_has_no_time_label(self, grid):
@@ -599,18 +601,18 @@ class TestDragLabel:
         press(grid.widget, start)
         move(grid.widget, QPoint(5, start.y() + 40))
 
-        assert grid.widget._drag_label_text() is None
+        assert grid.widget._drag.label_text() is None
 
     def test_the_label_follows_the_pointer(self, grid):
         press(grid.widget, grid.body(0))
 
         first = grid.shifted(grid.body(0), minutes=30)
         move(grid.widget, first)
-        near = grid.widget._drag_label_rect("10:00 - 13:00")
+        near = grid.widget._renderer.drag_label_rect("10:00 - 13:00", drag=grid.widget._drag, bounds=grid.widget.rect())
 
         second = grid.shifted(grid.body(0), minutes=90)
         move(grid.widget, second)
-        far = grid.widget._drag_label_rect("10:00 - 13:00")
+        far = grid.widget._renderer.drag_label_rect("10:00 - 13:00", drag=grid.widget._drag, bounds=grid.widget.rect())
 
         assert far.left() > near.left()
 
@@ -618,7 +620,9 @@ class TestDragLabel:
         press(grid.widget, grid.body(0))
         move(grid.widget, QPoint(grid.widget.width() - 1, grid.body(0).y()))
 
-        rect = grid.widget._drag_label_rect(grid.widget._drag_label_text() or "")
+        rect = grid.widget._renderer.drag_label_rect(
+            grid.widget._drag.label_text() or "", drag=grid.widget._drag, bounds=grid.widget.rect()
+        )
         assert rect.right() <= grid.widget.width()
         assert rect.left() >= 0
 
@@ -626,9 +630,11 @@ class TestDragLabel:
         press(grid.widget, grid.body(0))
         move(grid.widget, QPoint(grid.body(0).x() + 40, 0))
 
-        rect = grid.widget._drag_label_rect(grid.widget._drag_label_text() or "")
+        rect = grid.widget._renderer.drag_label_rect(
+            grid.widget._drag.label_text() or "", drag=grid.widget._drag, bounds=grid.widget.rect()
+        )
         assert rect.top() >= 0
 
     def test_the_label_is_gone_once_the_drag_ends(self, grid):
         drag(grid.widget, grid.body(0), grid.shifted(grid.body(0), minutes=30))
-        assert grid.widget._drag_label_text() is None
+        assert grid.widget._drag.label_text() is None

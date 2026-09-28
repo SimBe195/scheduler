@@ -3,7 +3,12 @@ from typing import override
 from PySide6.QtCore import QTime
 from PySide6.QtWidgets import QAbstractSpinBox, QDateTimeEdit, QTimeEdit
 
-from ..timespan import STEP_MINUTES, minutes_of_day, snap_to_step
+from ..timespan import STEP_MINUTES, Time
+from .qt_adapters import from_qtime, to_qtime
+
+
+def _snapped(time: QTime, increment_minutes: int) -> QTime:
+    return to_qtime(from_qtime(time).snapped(increment_minutes))
 
 
 class TimeEditWidget(QTimeEdit):
@@ -21,13 +26,20 @@ class TimeEditWidget(QTimeEdit):
         self.setDisplayFormat("HH:mm")
         self.editingFinished.connect(self._snap_displayed_time)
 
+    def value(self) -> Time:
+        """The field's time, for the model. Always on the step grid."""
+        return from_qtime(self.time())
+
+    def set_value(self, time: Time) -> None:
+        self.setTime(to_qtime(time))
+
     @override
     def time(self) -> QTime:
-        return snap_to_step(super().time(), self._increment_minutes)
+        return _snapped(super().time(), self._increment_minutes)
 
     @override
     def setTime(self, time: QTime) -> None:
-        super().setTime(snap_to_step(time, self._increment_minutes))
+        super().setTime(_snapped(time, self._increment_minutes))
 
     @override
     def stepBy(self, steps: int) -> None:
@@ -37,9 +49,7 @@ class TimeEditWidget(QTimeEdit):
         the hours - so the arrows jumped by an hour until you clicked past the
         colon. Here they are always worth ``increment_minutes``.
         """
-        total = minutes_of_day(self.time()) + steps * self._increment_minutes
-        total = max(0, min(total, 24 * 60 - 1))
-        stepped = QTime(total // 60, total % 60)
+        stepped = to_qtime(self.value().shifted(steps * self._increment_minutes))
 
         self.setTime(max(self.minimumTime(), min(stepped, self.maximumTime())))
         self.setCurrentSection(QDateTimeEdit.Section.MinuteSection)

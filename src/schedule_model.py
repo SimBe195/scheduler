@@ -1,10 +1,8 @@
-from PySide6.QtCore import QTime
-
 from .assignment import Assignment
 from .employee import Employee
 from .manager import Manager
 from .task import Task
-from .timespan import STEP_MINUTES, GroupTimespan, Timespan, format_minutes
+from .timespan import STEP_MINUTES, GroupTimespan, Time, Timespan, format_minutes
 from .types import ID, Weekday
 from .warnings import ScheduleWarning, WarningType
 
@@ -116,10 +114,10 @@ class DailySchedule:
             if overlapped >= slot.max_people:
                 raise AssignmentFailedException(
                     f'Zuteilung zu Aufgabe "{task.name}" nicht möglich, da zu Zeitpunkt '
-                    f"{tick.toString('HH:mm')} bereits die maximale Personenzahl von "
+                    f"{tick} bereits die maximale Personenzahl von "
                     f"{slot.max_people} erreicht ist."
                 )
-            tick = tick.addSecs(STEP_MINUTES * 60)
+            tick = tick.shifted(STEP_MINUTES)
 
     def add_assignment(self, assignment: Assignment, employee_manager: "Manager[Employee] | None" = None) -> ID:
         self.validate_assignment(assignment, employee_manager=employee_manager)
@@ -401,7 +399,7 @@ class ScheduleModel:
                     continue
 
                 understaffed_timespans: list[Timespan] = []
-                curr_span_start: QTime | None = None
+                curr_span_start: Time | None = None
                 curr_time = slot.start
                 while curr_time < slot.end:
                     assigns_at_time = sum(
@@ -415,7 +413,7 @@ class ScheduleModel:
                         understaffed_timespans.append(Timespan(curr_span_start, curr_time))
                         curr_span_start = None
 
-                    curr_time = curr_time.addSecs(STEP_MINUTES * 60)
+                    curr_time = curr_time.shifted(STEP_MINUTES)
 
                 if curr_span_start is not None:
                     understaffed_timespans.append(Timespan(curr_span_start, curr_time))
@@ -426,7 +424,7 @@ class ScheduleModel:
                             warning_type=WarningType.SLOT_UNDERSTAFFED,
                             weekday=weekday,
                             message=f'Aufgabe "{task.name}" am {weekday.value} ist von '
-                            f"{span.start.toString('HH:mm')} Uhr bis {span.end.toString('HH:mm')} Uhr unterbesetzt.",
+                            f"{span.start} Uhr bis {span.end} Uhr unterbesetzt.",
                         )
                     )
 
@@ -456,8 +454,8 @@ class ScheduleModel:
                             employee_id=employee_id,
                             weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} von '
-                            f"{assignment.timespan.start.toString('HH:mm')} Uhr bis "
-                            f"{curr_run_end.toString('HH:mm')} Uhr zwei Aufgaben gleichzeitig zugewiesen.",
+                            f"{assignment.timespan.start} Uhr bis "
+                            f"{curr_run_end} Uhr zwei Aufgaben gleichzeitig zugewiesen.",
                         )
                     )
                 elif assignment.timespan.start > curr_run_end:
@@ -478,7 +476,7 @@ class ScheduleModel:
                             employee_id=employee_id,
                             weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" arbeitet am {weekday.value} von '
-                            f"{run.start.toString('HH:mm')} Uhr bis {run.end.toString('HH:mm')} Uhr ohne Pause.",
+                            f"{run.start} Uhr bis {run.end} Uhr ohne Pause.",
                         )
                     )
 
@@ -489,8 +487,8 @@ class ScheduleModel:
                             employee_id=employee_id,
                             weekday=weekday,
                             message=f'Mitarbeiter "{employee.name}" hat am {weekday.value} einen kurzen '
-                            f"Arbeitsabschnitt von {run.start.toString('HH:mm')} Uhr bis "
-                            f"{run.end.toString('HH:mm')} Uhr.",
+                            f"Arbeitsabschnitt von {run.start} Uhr bis "
+                            f"{run.end} Uhr.",
                         )
                     )
 

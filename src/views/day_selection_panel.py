@@ -308,9 +308,7 @@ class DaySelectionPanel(QWidget):
 
     def _update_reset_filter_button(self) -> None:
         weekday = self.get_current_day()
-        self._reset_employee_filter_button.setEnabled(
-            bool(self._hidden_employee_ids or self._hidden_task_ids[weekday])
-        )
+        self._reset_employee_filter_button.setEnabled(bool(self._hidden_employee_ids or self._hidden_task_ids[weekday]))
 
     def _apply_task_filter(self, weekday: Weekday) -> None:
         self._schedule_views[weekday].set_hidden_task_ids(self._hidden_task_ids[weekday])

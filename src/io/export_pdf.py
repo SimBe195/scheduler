@@ -1,7 +1,7 @@
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QMargins, QRect, QTime
+from PySide6.QtCore import QMargins, QRect
 from PySide6.QtGui import (
     QFont,
     QFontMetrics,
@@ -15,11 +15,12 @@ from PySide6.QtGui import (
 
 from ..assignment import Assignment
 from ..colors import legible_text_color
-from ..painting import draw_note_label, rect_for_timespan
 from ..schedule_model import ScheduleModel
 from ..task import Task
-from ..timespan import Timespan, format_minutes
+from ..timespan import Time, Timespan, format_minutes
 from ..types import ID, Weekday
+from ..views.painting import draw_note_label, rect_for_timespan
+from ..views.qt_adapters import to_qcolor
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ def _employees_for_task(task_id: ID, task: Task, assignments: list[Assignment]) 
     for assignment in assignments:
         if assignment.task_id == task_id:
             employees.add(assignment.employee_id)
-            employee_start_times.setdefault(assignment.employee_id, QTime(17, 0))
+            employee_start_times.setdefault(assignment.employee_id, Time.of(17, 0))
             employee_start_times[assignment.employee_id] = min(
                 employee_start_times[assignment.employee_id], assignment.timespan.start
             )
@@ -251,13 +252,13 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
 
                 page_start_time = page_time_ticks[0]
                 page_end_time = page_time_ticks[-1]
-                total_page_minutes = page_start_time.secsTo(page_end_time) // 60
+                total_page_minutes = page_start_time.minutes_until(page_end_time)
 
                 # Time header + vertical lines
                 tick_boxes = set()
                 for tick in sorted(page_time_ticks):
-                    tick_string = tick.toString("HH:mm")
-                    minutes_from_start = page_start_time.secsTo(tick) // 60
+                    tick_string = str(tick)
+                    minutes_from_start = page_start_time.minutes_until(tick)
                     x = int(work_rect.left() + row_label_width + (minutes_from_start / total_page_minutes) * grid_width)
                     width = font_metrics.horizontalAdvance(tick_string)
                     painter.save()
@@ -269,7 +270,7 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                     painter.drawText(
                         rect,
                         Qt.AlignmentFlag.AlignCenter,
-                        tick.toString("HH:mm"),
+                        tick_string,
                     )
                     painter.restore()
                     painter.drawLine(
@@ -332,8 +333,8 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
                         employee = schedule_model.employee_manager.get(employee_id)
                         text_color = legible_text_color(employee.color)
-                        painter.fillRect(rect, employee.color)
-                        painter.setPen(text_color)
+                        painter.fillRect(rect, to_qcolor(employee.color))
+                        painter.setPen(to_qcolor(text_color))
                         painter.drawText(
                             rect, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter, employee.name
                         )
@@ -414,7 +415,7 @@ def export_employee_overviews_to_pdf(
             painter.setFont(title_font)
             stripe_width = 18
             stripe_rect = QRect(content_left, title_rect.top(), stripe_width, title_height)
-            painter.fillRect(stripe_rect, employee.color)
+            painter.fillRect(stripe_rect, to_qcolor(employee.color))
             painter.setPen(Qt.GlobalColor.black)
             title_text_rect = QRect(
                 stripe_rect.right() + 8,

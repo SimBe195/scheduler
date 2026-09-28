@@ -37,8 +37,8 @@ def test_hiding_a_task_removes_its_rows_and_bars_but_keeps_schedule_data():
 
     _actions(panel)["Kasse"].trigger()
 
-    assert view._row_task_ids == [1, 1]
-    assert set(view._assignment_regions) == {1}
+    assert view._layout.row_task_ids == [1, 1]
+    assert set(view._layout.assignment_regions) == {1}
     assert set(view._tasks) == {0, 1}
     assert set(view._assignments) == {0, 1}
     assert view._task_order == [0, 1]
@@ -47,12 +47,12 @@ def test_hiding_a_task_removes_its_rows_and_bars_but_keeps_schedule_data():
     assert panel._task_filter_button.text() == "Aufgaben (1/2)"
 
     next(action for action in panel._task_filter_menu.actions() if action.text() == "Alle").trigger()
-    assert view._row_task_ids[0] == 0
-    assert set(view._assignment_regions) == {0, 1}
+    assert view._layout.row_task_ids[0] == 0
+    assert set(view._layout.assignment_regions) == {0, 1}
 
     next(action for action in panel._task_filter_menu.actions() if action.text() == "Keine").trigger()
-    assert view._row_task_ids == []
-    assert view._assignment_regions == {}
+    assert view._layout.row_task_ids == []
+    assert view._layout.assignment_regions == {}
     assert panel._task_filter_button.text() == "Aufgaben (0/2)"
 
 
@@ -120,8 +120,8 @@ def test_reordering_visible_tasks_preserves_hidden_tasks_positions():
     emitted = []
     view.tasks_reordered.connect(emitted.append)
 
-    view._reorder_task_id = 2
-    view._reorder_insert_index = 0
+    view._drag.reorder_task_id = 2
+    view._drag.reorder_insert_index = 0
     view._commit_task_reorder()
 
     assert view._task_order == [2, 1, 0]

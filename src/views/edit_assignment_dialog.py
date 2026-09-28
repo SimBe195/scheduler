@@ -1,7 +1,6 @@
 from collections.abc import Callable
 
-from PySide6.QtCore import QTime
-from PySide6.QtGui import QBrush, QColor, Qt
+from PySide6.QtGui import QBrush, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -16,10 +15,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..colors import legible_text_color
+from ..colors import Color, legible_text_color
 from ..employee import Employee
-from ..timespan import Timespan
+from ..timespan import Time, Timespan
 from ..types import ID
+from .qt_adapters import to_qcolor
 from .time_edit_widget import TimeEditWidget
 
 _SWATCH_SIZE = 16
@@ -31,8 +31,8 @@ class EditAssignmentDialog(QDialog):
         employees: list[tuple[ID, Employee]],
         task_name: str,
         slot: Timespan,
-        start: QTime,
-        end: QTime,
+        start: Time,
+        end: Time,
         employee_id: ID | None = None,
         note: str = "",
         assignment_error: Callable[[ID, Timespan], str | None] | None = None,
@@ -48,12 +48,12 @@ class EditAssignmentDialog(QDialog):
         form_layout = QFormLayout()
 
         self._employee_input = QComboBox()
-        self._employee_colors: dict[ID, QColor] = {}
+        self._employee_colors: dict[ID, Color] = {}
         for index, (candidate_id, employee) in enumerate(employees):
             self._employee_input.addItem(employee.name, candidate_id)
-            self._employee_input.setItemData(index, QBrush(employee.color), Qt.ItemDataRole.BackgroundRole)
+            self._employee_input.setItemData(index, QBrush(to_qcolor(employee.color)), Qt.ItemDataRole.BackgroundRole)
             self._employee_input.setItemData(
-                index, QBrush(legible_text_color(employee.color)), Qt.ItemDataRole.ForegroundRole
+                index, QBrush(to_qcolor(legible_text_color(employee.color))), Qt.ItemDataRole.ForegroundRole
             )
             self._employee_colors[candidate_id] = employee.color
 
@@ -78,16 +78,16 @@ class EditAssignmentDialog(QDialog):
         form_layout.addRow(QLabel("Aufgabe:"), QLabel(task_name))
         form_layout.addRow(
             QLabel("Slot:"),
-            QLabel(f"{slot.start.toString('HH:mm')} - {slot.end.toString('HH:mm')}"),
+            QLabel(f"{slot.start} - {slot.end}"),
         )
 
         # Validate the slot on submit so intermediate typed values remain valid.
         self._start_edit = TimeEditWidget()
-        self._start_edit.setTime(start)
+        self._start_edit.set_value(start)
         form_layout.addRow(QLabel("Start:"), self._start_edit)
 
         self._end_edit = TimeEditWidget()
-        self._end_edit.setTime(end)
+        self._end_edit.set_value(end)
         form_layout.addRow(QLabel("Ende:"), self._end_edit)
 
         self._note_edit = QLineEdit()
@@ -116,7 +116,7 @@ class EditAssignmentDialog(QDialog):
                 "Bitte einen Mitarbeiter für die Zuteilung auswählen.",
             )
             return
-        if self._start_edit.time() >= self._end_edit.time():
+        if self._start_edit.value() >= self._end_edit.value():
             QMessageBox.warning(
                 self,
                 "Ungültige Zeiteingabe",
@@ -139,14 +139,14 @@ class EditAssignmentDialog(QDialog):
 
         self._employee_swatch.setVisible(color is not None)
         if color is not None:
-            self._employee_swatch.setStyleSheet(f"background-color: {color.name()};")
+            self._employee_swatch.setStyleSheet(f"background-color: {color.hex};")
 
     def get_employee_id(self) -> ID | None:
         data = self._employee_input.currentData()
         return None if data is None else int(data)
 
     def get_timespan(self) -> Timespan:
-        return Timespan(self._start_edit.time(), self._end_edit.time())
+        return Timespan(self._start_edit.value(), self._end_edit.value())
 
     def get_note(self) -> str:
         return self._note_edit.text().strip()

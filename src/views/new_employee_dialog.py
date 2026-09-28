@@ -1,4 +1,4 @@
-from PySide6.QtGui import QColor, Qt
+from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
     QColorDialog,
     QDialog,
@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..colors import DEFAULT_EMPLOYEE_COLOR
 from ..employee import Employee
+from .qt_adapters import from_qcolor, to_qcolor
 
 
 class NewEmployeeDialog(QDialog):
@@ -60,7 +62,7 @@ class NewEmployeeDialog(QDialog):
         self._color_button.clicked.connect(self._pick_color)
         form_layout.addRow(QLabel("Farbe:"), self._color_button)
 
-        self._color = employee.color if employee else QColor("red")
+        self._color = employee.color if employee else DEFAULT_EMPLOYEE_COLOR
         self._apply_button_color()
 
         form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -79,7 +81,7 @@ class NewEmployeeDialog(QDialog):
         self._color_button.setStyleSheet(
             f"""
         QPushButton {{
-            background-color: {self._color.name()};
+            background-color: {self._color.hex};
             border: 1px solid #666;
             border-radius: 4px;
         }}
@@ -87,9 +89,9 @@ class NewEmployeeDialog(QDialog):
         )
 
     def _pick_color(self) -> None:
-        chosen = QColorDialog.getColor(self._color, self, "Farbe wählen")
+        chosen = QColorDialog.getColor(to_qcolor(self._color), self, "Farbe wählen")
         if chosen.isValid():
-            self._color = chosen
+            self._color = from_qcolor(chosen)
             self._apply_button_color()
 
     def get_employee(self) -> Employee:

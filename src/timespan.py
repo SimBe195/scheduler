@@ -1,57 +1,92 @@
-from dataclasses import dataclass
+"""Times and spans of time, with no dependency on the UI toolkit."""
 
-from PySide6.QtCore import QTime
+from dataclasses import dataclass
 
 # Resolution used for input snapping and staffing scans.
 STEP_MINUTES = 5
 
+MINUTES_PER_HOUR = 60
+MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
+LAST_MINUTE_OF_DAY = MINUTES_PER_DAY - 1
 
-def minutes_of_day(time: QTime) -> int:
-    return time.hour() * 60 + time.minute()
 
+@dataclass(frozen=True, order=True)
+class Time:
+    """A time of day, held as minutes since midnight.
 
-def snap_to_step(time: QTime, step_minutes: int = STEP_MINUTES) -> QTime:
-    """Round a time to the nearest multiple of ``step_minutes``.
-
-    Clamped to 23:59 so that rounding up near midnight cannot produce the
-    invalid QTime(24, 0).
+    The schedule never needs dates or seconds, and counting in minutes means
+    arithmetic cannot silently wrap past midnight the way ``QTime.addSecs``
+    does.
     """
-    snapped = round(minutes_of_day(time) / step_minutes) * step_minutes
-    snapped = min(snapped, 23 * 60 + 59)
-    return QTime(snapped // 60, snapped % 60)
 
+    minutes: int
 
-def is_aligned(time: QTime, step_minutes: int = STEP_MINUTES) -> bool:
-    return minutes_of_day(time) % step_minutes == 0
+    def __post_init__(self) -> None:
+        if not 0 <= self.minutes <= LAST_MINUTE_OF_DAY:
+            raise ValueError(f"{self.minutes} is not a minute of the day")
+
+    @classmethod
+    def of(cls, hour: int, minute: int = 0) -> "Time":
+        return cls(hour * MINUTES_PER_HOUR + minute)
+
+    @classmethod
+    def parse(cls, text: str) -> "Time":
+        """Read ``"HH:mm"``. Raises ValueError on anything else."""
+        hours, _, minutes = text.partition(":")
+        return cls.of(int(hours), int(minutes))
+
+    @property
+    def hour(self) -> int:
+        return self.minutes // MINUTES_PER_HOUR
+
+    @property
+    def minute(self) -> int:
+        return self.minutes % MINUTES_PER_HOUR
+
+    def shifted(self, minutes: int) -> "Time":
+        """Move by whole minutes, stopping at either end of the day."""
+        return Time(max(0, min(self.minutes + minutes, LAST_MINUTE_OF_DAY)))
+
+    def minutes_until(self, other: "Time") -> int:
+        """Minutes from this time to ``other``; negative if it is earlier."""
+        return other.minutes - self.minutes
+
+    def snapped(self, step_minutes: int = STEP_MINUTES) -> "Time":
+        """Round to the nearest multiple of ``step_minutes``."""
+        snapped = round(self.minutes / step_minutes) * step_minutes
+        return Time(min(snapped, LAST_MINUTE_OF_DAY))
+
+    def is_aligned(self, step_minutes: int = STEP_MINUTES) -> bool:
+        return self.minutes % step_minutes == 0
+
+    def __str__(self) -> str:
+        return f"{self.hour:02d}:{self.minute:02d}"
 
 
 @dataclass
 class Timespan:
-    start: QTime
-    end: QTime
+    start: Time
+    end: Time
 
     def total_minutes(self) -> int:
-        return self.start.secsTo(self.end) // 60
+        return self.start.minutes_until(self.end)
 
-    def contains(self, time: QTime) -> bool:
+    def contains(self, time: Time) -> bool:
         return self.start <= time < self.end
 
     def overlaps(self, other: "Timespan") -> bool:
         return self.overlap_minutes(other) > 0
 
     def is_aligned(self, step_minutes: int = STEP_MINUTES) -> bool:
-        return is_aligned(self.start, step_minutes) and is_aligned(self.end, step_minutes)
+        return self.start.is_aligned(step_minutes) and self.end.is_aligned(step_minutes)
 
     def concurrent_overlaps(self, others: list["Timespan"]) -> int:
         max_concurrent = 0
         tick = self.start
         while tick < self.end:
-            concurrent = 0
-            for other in others:
-                if other.contains(tick):
-                    concurrent += 1
+            concurrent = sum(1 for other in others if other.contains(tick))
             max_concurrent = max(max_concurrent, concurrent)
-            tick = tick.addSecs(STEP_MINUTES * 60)
+            tick = tick.shifted(STEP_MINUTES)
 
         return max_concurrent
 
@@ -64,14 +99,14 @@ class Timespan:
 
         return Timespan(start, end)
 
-    def overlap_minutes(self, other: "Timespan") -> float:
-        return max(self.start, other.start).secsTo(min(self.end, other.end)) / 60
+    def overlap_minutes(self, other: "Timespan") -> int:
+        return max(self.start, other.start).minutes_until(min(self.end, other.end))
 
     def __lt__(self, other: "Timespan") -> bool:
         return self.start < other.start
 
     def __str__(self) -> str:
-        return f"{self.start.toString('HH:mm')} - {self.end.toString('HH:mm')} Uhr"
+        return f"{self.start} - {self.end} Uhr"
 
 
 @dataclass
@@ -81,4 +116,5 @@ class GroupTimespan(Timespan):
 
 
 def format_minutes(total_minutes: int) -> str:
-    return f"{total_minutes // 60:02d}:{total_minutes % 60:02d}"
+    """A duration as ``HH:mm``; may run past 24 hours."""
+    return f"{total_minutes // MINUTES_PER_HOUR:02d}:{total_minutes % MINUTES_PER_HOUR:02d}"

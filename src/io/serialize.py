@@ -1,15 +1,13 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from PySide6.QtCore import QTime
-from PySide6.QtGui import QColor
-
 from ..assignment import Assignment
+from ..colors import DEFAULT_EMPLOYEE_COLOR, Color
 from ..employee import Employee
 from ..manager import Manager
 from ..schedule_model import AssignmentFailedException, DailySchedule, ScheduleModel
 from ..task import Task
-from ..timespan import GroupTimespan, Timespan
+from ..timespan import GroupTimespan, Time, Timespan
 from ..types import Weekday
 
 CURRENT_FORMAT_VERSION = 1
@@ -30,20 +28,15 @@ class LoadReport:
         return bool(self.rejected_assignments)
 
 
-def _time_to_str(time: QTime) -> str:
-    return time.toString("HH:mm")
-
-
-def _str_to_time(time_str: str) -> QTime:
-    hours, minutes = time_str.split(":")
-    time = QTime(int(hours), int(minutes))
-    if not time.isValid():
-        raise ScheduleFileError(f"Ungültige Zeitangabe: {time_str!r}")
-    return time
+def _str_to_time(time_str: str) -> Time:
+    try:
+        return Time.parse(time_str)
+    except ValueError as error:
+        raise ScheduleFileError(f"Ungültige Zeitangabe: {time_str!r}") from error
 
 
 def timespan_to_dict(span: Timespan) -> dict[str, str]:
-    return {"start": _time_to_str(span.start), "end": _time_to_str(span.end)}
+    return {"start": str(span.start), "end": str(span.end)}
 
 
 def dict_to_timespan(data: dict[str, str]) -> Timespan:
@@ -52,8 +45,8 @@ def dict_to_timespan(data: dict[str, str]) -> Timespan:
 
 def group_timespan_to_dict(span: GroupTimespan) -> dict[str, str]:
     return {
-        "start": _time_to_str(span.start),
-        "end": _time_to_str(span.end),
+        "start": str(span.start),
+        "end": str(span.end),
         "min_people": str(span.min_people),
         "max_people": str(span.max_people),
     }
@@ -68,11 +61,20 @@ def dict_to_group_timespan(data: dict[str, str]) -> GroupTimespan:
     )
 
 
+def _str_to_color(color_str: str | None) -> Color:
+    if color_str is None:
+        return DEFAULT_EMPLOYEE_COLOR
+    try:
+        return Color.parse(color_str)
+    except ValueError as error:
+        raise ScheduleFileError(str(error)) from error
+
+
 def employee_to_dict(employee: Employee) -> dict[str, str]:
     return {
         "name": employee.name,
         "total_minutes": str(employee.total_minutes),
-        "color": str(employee.color.name()),
+        "color": employee.color.hex,
     }
 
 
@@ -80,7 +82,7 @@ def dict_to_employee(data: dict[str, str]) -> Employee:
     return Employee(
         name=data["name"],
         total_minutes=int(data["total_minutes"]),
-        color=QColor(data.get("color", "red")),
+        color=_str_to_color(data.get("color")),
     )
 
 

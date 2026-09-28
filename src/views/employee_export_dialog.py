@@ -48,8 +48,8 @@ class EmployeeExportDialog(QDialog):
         for employee_id, employee in employees:
             checkbox = QCheckBox(employee.name)
             checkbox.setChecked(employee_id in saved_ids or not saved_ids)
-            bg_color = employee.color.name()
-            text_color = legible_text_color(employee.color).name()
+            bg_color = employee.color.hex
+            text_color = legible_text_color(employee.color).hex
             checkbox.setStyleSheet(
                 "QCheckBox {"
                 f" background-color: {bg_color};"
