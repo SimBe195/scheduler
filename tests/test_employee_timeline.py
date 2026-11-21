@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication
 from src.types import Weekday
 from src.views.day_selection_panel import DaySelectionPanel
 
-from .conftest import assignment, employee, slot, task
+from .conftest import assignment, employee, task
 
 
 def _double_click(timeline, point) -> None:

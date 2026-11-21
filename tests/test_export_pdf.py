@@ -1,6 +1,7 @@
 import re
 
 import pytest
+from PySide6.QtPdf import QPdfDocument
 
 from src.io.export_pdf import (
     _employees_for_task,
@@ -17,6 +18,14 @@ from .conftest import assignment, employee, slot, span, task
 
 def page_count(pdf_path) -> int:
     return len(re.findall(rb"/Type\s*/Page[^s]", pdf_path.read_bytes()))
+
+
+def pdf_text(pdf_path) -> str:
+    document = QPdfDocument()
+    document.load(str(pdf_path))
+    return "".join(
+        document.getAllText(page).text().replace("\r", "").replace("\n", "") for page in range(document.pageCount())
+    )
 
 
 @pytest.fixture
@@ -61,6 +70,19 @@ class TestScheduleExport:
         out = tmp_path / "plan.pdf"
         assert export_schedule_to_pdf(ScheduleModel(), out) is True
 
+    def test_every_employee_in_an_oversized_task_is_exported(self, tmp_path):
+        model = ScheduleModel()
+        task_id = model.add_task(Weekday.MONDAY, task("Große Aufgabe", [slot("08:00", "09:00", 0, 50)]))
+        for index in range(50):
+            employee_id = model.add_employee(employee(f"Person{index:02d}"))
+            model.add_assignment(Weekday.MONDAY, assignment(employee_id, task_id, "08:00", "09:00"))
+
+        out = tmp_path / "plan.pdf"
+        assert export_schedule_to_pdf(model, out)
+        assert page_count(out) > 1
+        text = pdf_text(out)
+        assert all(f"Person{index:02d}" in text for index in range(50))
+
 
 class TestEmployeeOverviewExport:
     def test_writes_a_pdf(self, model, tmp_path):
@@ -85,6 +107,23 @@ class TestEmployeeOverviewExport:
         out = tmp_path / "ma.pdf"
         assert export_employee_overviews_to_pdf(model, out, employee_ids=[2]) is True
         assert page_count(out) == 1
+
+    def test_every_assignment_is_exported_when_a_day_needs_continuation(self, tmp_path):
+        model = ScheduleModel()
+        employee_id = model.add_employee(employee("Anna"))
+        for index in range(45):
+            start_minutes = 7 * 60 + 30 + index * 10
+            start = f"{start_minutes // 60:02d}:{start_minutes % 60:02d}"
+            end_minutes = start_minutes + 5
+            end = f"{end_minutes // 60:02d}:{end_minutes % 60:02d}"
+            task_id = model.add_task(Weekday.MONDAY, task(f"Job{index:02d}", [slot(start, end, 0, 1)]))
+            model.add_assignment(Weekday.MONDAY, assignment(employee_id, task_id, start, end))
+
+        out = tmp_path / "employee.pdf"
+        assert export_employee_overviews_to_pdf(model, out, [employee_id])
+        assert page_count(out) > 1
+        text = pdf_text(out)
+        assert all(f"Job{index:02d}" in text for index in range(45))
 
 
 class TestMergeAdjacentAssignments:
@@ -139,17 +178,18 @@ class TestMergeAdjacentAssignments:
 class TestPagination:
     def test_tasks_fitting_on_one_page_stay_together(self):
         tasks = [(0, task("A")), (1, task("B"))]
-        pages = _paginate_tasks(tasks, {0: 2, 1: 2}, max_rows_per_page=10)
+        pages = _paginate_tasks(tasks, {0: [0, 1], 1: [2, 3]}, max_rows_per_page=10)
         assert len(pages) == 1
 
     def test_tasks_break_across_pages(self):
         tasks = [(0, task("A")), (1, task("B")), (2, task("C"))]
-        pages = _paginate_tasks(tasks, {0: 4, 1: 4, 2: 4}, max_rows_per_page=8)
+        pages = _paginate_tasks(tasks, {0: list(range(4)), 1: list(range(4)), 2: list(range(4))}, max_rows_per_page=8)
         assert [len(page) for page in pages] == [2, 1]
 
-    def test_a_task_taller_than_a_page_still_gets_a_page(self):
-        pages = _paginate_tasks([(0, task("A"))], {0: 50}, max_rows_per_page=10)
-        assert len(pages) == 1
+    def test_a_task_taller_than_a_page_is_split_without_losing_employees(self):
+        pages = _paginate_tasks([(0, task("A"))], {0: list(range(25))}, max_rows_per_page=10)
+        assert [len(page[0][2]) for page in pages] == [10, 10, 5]
+        assert [employee_id for page in pages for employee_id in page[0][2]] == list(range(25))
 
     def test_no_tasks_means_no_pages(self):
         assert _paginate_tasks([], {}, max_rows_per_page=10) == []

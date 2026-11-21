@@ -233,10 +233,16 @@ class TestAssigningWithoutASelection:
                 Qt.KeyboardModifier.NoModifier,
             )
 
+        before = widget.grab().toImage()
         y = widget.row_height // 2
         widget.mousePressEvent(event(QMouseEvent.Type.MouseButtonPress, QPoint(widget.row_label_width + 200, y)))
         widget.mouseMoveEvent(event(QMouseEvent.Type.MouseMove, QPoint(widget.row_label_width + 400, y)))
         widget.repaint()
+        ghost = widget._drag.ghost_rect
+        assert ghost is not None
+        point = ghost.center().toPoint()
+        after = widget.grab().toImage()
+        assert after.pixelColor(point) == before.pixelColor(point)
 
     def test_the_hover_cursor_stays_neutral_without_a_selection(self, widget):
         from PySide6.QtCore import QPoint

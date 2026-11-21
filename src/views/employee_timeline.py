@@ -115,9 +115,7 @@ class EmployeeTimeline(QWidget):
         if not assignments:
             message = "Mitarbeiter auswählen" if self._employee is None else "Keine Zuteilungen"
             painter.setPen(palette.mid().color())
-            painter.drawText(
-                QRect(label_width, 0, grid_width, self.height()), Qt.AlignmentFlag.AlignCenter, message
-            )
+            painter.drawText(QRect(label_width, 0, grid_width, self.height()), Qt.AlignmentFlag.AlignCenter, message)
             return
 
         assert self._employee is not None

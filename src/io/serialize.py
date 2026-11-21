@@ -182,6 +182,12 @@ def dict_to_schedule_model(data: dict[str, Any], schedule_model: ScheduleModel) 
         raise ScheduleFileError(f"Die Datei enthält keinen Zeitplan (fehlender Eintrag {error}).") from error
 
     by_value = {weekday.value: weekday for weekday in Weekday}
+    if format_version >= 1:
+        if not isinstance(days, dict):
+            raise ScheduleFileError("Die Datei enthält keine Wochentage.")
+        missing_days = by_value.keys() - days.keys()
+        if missing_days:
+            raise ScheduleFileError(f"Die Datei enthält nicht alle Wochentage: {', '.join(sorted(missing_days))}.")
 
     try:
         schedule_model.clear()

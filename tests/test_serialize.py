@@ -134,6 +134,22 @@ class TestMalformedFiles:
         assert not report.has_losses
         assert len(restored.all_assignments(Weekday.MONDAY)) == 2
 
+    def test_a_versioned_file_with_a_missing_weekday_is_rejected(self, populated):
+        data = schedule_model_to_dict(populated)
+        del data["days"][Weekday.MONDAY.value]
+
+        with pytest.raises(ScheduleFileError, match="Montag"):
+            load_schedule_model(data)
+
+    def test_a_partial_unversioned_file_still_loads(self, populated):
+        data = schedule_model_to_dict(populated)
+        del data["format_version"]
+        del data["days"][Weekday.TUESDAY.value]
+
+        restored, report = load_schedule_model(data)
+        assert not report.has_losses
+        assert len(restored.all_assignments(Weekday.MONDAY)) == 2
+
     @pytest.mark.parametrize(
         "data",
         [

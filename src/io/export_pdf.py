@@ -81,20 +81,27 @@ def _merged_assignments(assignments: list[Assignment]) -> list[Assignment]:
 
 
 def _paginate_tasks(
-    tasks: list[tuple[ID, Task]], task_rows: dict[ID, int], max_rows_per_page: int
-) -> list[list[tuple[ID, Task]]]:
-    pages = []
-    curr = []
-
+    tasks: list[tuple[ID, Task]], task_employees: dict[ID, list[ID]], max_rows_per_page: int
+) -> list[list[tuple[ID, Task, list[ID]]]]:
+    pages: list[list[tuple[ID, Task, list[ID]]]] = []
+    curr: list[tuple[ID, Task, list[ID]]] = []
     used = 0
     for task_id, task in tasks:
-        need = task_rows[task_id]
-        if curr and used + need > max_rows_per_page:
+        employees = task_employees[task_id]
+        if not employees:
+            continue
+        if curr and used + len(employees) > max_rows_per_page:
             pages.append(curr)
             curr = []
             used = 0
-        curr.append((task_id, task))
-        used += need
+        for start in range(0, len(employees), max_rows_per_page):
+            chunk = employees[start : start + max_rows_per_page]
+            if curr and used + len(chunk) > max_rows_per_page:
+                pages.append(curr)
+                curr = []
+                used = 0
+            curr.append((task_id, task, chunk))
+            used += len(chunk)
     if curr:
         pages.append(curr)
     return pages
@@ -174,17 +181,17 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 task_id: _employees_for_task(task_id=task_id, task=task, assignments=assignments)
                 for task_id, task in tasks
             }
-            task_id_to_num_rows = {task_id: len(employees) for task_id, employees in task_id_to_employees.items()}
 
             paginated_tasks = _paginate_tasks(
-                tasks=tasks, task_rows=task_id_to_num_rows, max_rows_per_page=max_rows_per_page
+                tasks=tasks, task_employees=task_id_to_employees, max_rows_per_page=max_rows_per_page
             )
 
             for page_idx, page_tasks in enumerate(paginated_tasks):
                 page_assignments = []
-                for task_id, _ in page_tasks:
+                for task_id, _, task_employees in page_tasks:
+                    employee_ids = set(task_employees)
                     for assignment in assignments:
-                        if assignment.task_id == task_id:
+                        if assignment.task_id == task_id and assignment.employee_id in employee_ids:
                             page_assignments.append(assignment)
                 if len(page_assignments) == 0:
                     continue
@@ -197,11 +204,11 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 page_rect = printer.pageLayout().paintRectPixels(printer.resolution())
                 title_rect = QRect(page_rect.left(), page_rect.top(), page_rect.width(), title_height)
 
-                row_area_height = sum(task_id_to_num_rows[id] for id, _ in page_tasks) * row_height
+                row_area_height = sum(len(employee_ids) for _, _, employee_ids in page_tasks) * row_height
                 work_rect_height = header_height + row_area_height
                 work_rect = QRect(page_rect.left(), page_rect.top() + title_height, page_rect.width(), work_rect_height)
 
-                row_label_width = max(font_metrics.horizontalAdvance(task.name) for _, task in page_tasks) + 20
+                row_label_width = max(font_metrics.horizontalAdvance(task.name) for _, task, _ in page_tasks) + 20
                 grid_width = work_rect.width() - row_label_width - 30
 
                 painter.setFont(title_font)
@@ -292,10 +299,8 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                 painter.setFont(font)
 
                 current_row = 0
-                for task_id, task in page_tasks:
-                    num_rows = task_id_to_num_rows[task_id]
-                    if num_rows == 0:
-                        continue
+                for task_id, task, task_employees in page_tasks:
+                    num_rows = len(task_employees)
                     name_rect = QRect(
                         work_rect.left(),
                         work_rect.top() + header_height + current_row * row_height,
@@ -309,11 +314,10 @@ def export_schedule_to_pdf(schedule_model: ScheduleModel, path: Path) -> bool:
                         work_rect.left(), y_bottom, work_rect.left() + row_label_width + grid_width, y_bottom
                     )
 
-                    task_employees = _employees_for_task(task_id=task_id, task=task, assignments=assignments)
                     id_to_row = {id: current_row + i for i, id in enumerate(task_employees)}
 
                     for assignment in assignments:
-                        if assignment.task_id != task_id:
+                        if assignment.task_id != task_id or assignment.employee_id not in id_to_row:
                             continue
                         employee_id = assignment.employee_id
                         rect = rect_for_timespan(
@@ -434,6 +438,7 @@ def export_employee_overviews_to_pdf(
             content_height = max(0, content_bottom - content_top)
 
             week_total_minutes = 0
+            overflow_by_day: list[tuple[Weekday, list[tuple[int, str, str]]]] = []
 
             top_cols = 3
             row_gap = 12
@@ -480,6 +485,12 @@ def export_employee_overviews_to_pdf(
 
                 for line_index, (label, time_range) in enumerate(lines, start=1):
                     if y + line_height > column_rect.bottom():
+                        overflow_by_day.append(
+                            (
+                                weekday,
+                                [(index, *entry) for index, entry in enumerate(lines[line_index - 1 :], line_index)],
+                            )
+                        )
                         break
                     prefix = f"{line_index}. "
                     available = column_rect.width() - 8 - time_width - prefix_width - name_padding
@@ -511,6 +522,52 @@ def export_employee_overviews_to_pdf(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 f"Gesamt: {format_minutes(week_total_minutes)} Stunden",
             )
+
+            for weekday, overflow in overflow_by_day:
+                line_height = font_metrics.height() + 4
+                continuation_top = page_rect.top() + page_padding + title_height + title_spacing
+                lines_top = continuation_top + header_height + 6
+                lines_per_page = max(1, (content_bottom - lines_top) // line_height)
+                for start in range(0, len(overflow), lines_per_page):
+                    printer.newPage()
+                    painter.setFont(title_font)
+                    painter.setPen(Qt.GlobalColor.black)
+                    painter.drawText(
+                        QRect(content_left, page_rect.top() + page_padding, content_width, title_height),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        f"Wochenplan {employee.name} – {weekday.value} (Fortsetzung)",
+                    )
+                    painter.setFont(header_font)
+                    painter.drawText(
+                        QRect(content_left, continuation_top, content_width, header_height),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        weekday.value,
+                    )
+                    painter.setFont(base_font)
+                    for line_offset, (line_index, label, time_range) in enumerate(
+                        overflow[start : start + lines_per_page]
+                    ):
+                        y = lines_top + line_offset * line_height
+                        text = font_metrics.elidedText(
+                            f"{line_index}. {label}", Qt.TextElideMode.ElideRight, content_width - 160
+                        )
+                        painter.drawText(
+                            QRect(content_left, y, content_width, line_height),
+                            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                            text,
+                        )
+                        if time_range:
+                            painter.drawText(
+                                QRect(content_left, y, content_width, line_height),
+                                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                                time_range,
+                            )
+                    painter.setFont(footer_font)
+                    painter.drawText(
+                        footer_rect,
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        f"Gesamt: {format_minutes(week_total_minutes)} Stunden",
+                    )
 
         painter.end()
         return True
