@@ -14,6 +14,7 @@ from src.schedule_model import ScheduleModel
 from src.timespan import Timespan
 from src.types import Weekday
 from src.views.drag_state import DragMode
+from src.views.main_window import MainWindow
 from src.views.schedule_layout import TIME_END, TIME_START
 from src.views.schedule_widget import ScheduleWidget
 
@@ -195,6 +196,135 @@ class TestMoving:
     def test_the_task_never_changes(self, grid, edits):
         drag(grid.widget, grid.body(0), grid.shifted(grid.body(0), minutes=60, rows=5))
         assert edits[0][1].task_id == 0
+
+
+class TestMovingBetweenTasks:
+    @staticmethod
+    def target_point(grid: Grid, task_id: int, x: int) -> QPoint:
+        band = grid.widget._layout.bands[task_id]
+        return QPoint(x, band.start_row * grid.widget.row_height + grid.widget.row_height // 2)
+
+    def test_drop_on_another_task_changes_the_task_and_keeps_other_fields(self):
+        original = Assignment(employee_id=0, task_id=0, timespan=span("09:00", "12:00"), note="Hinweis")
+        grid = build_grid(
+            [(0, original)],
+            tasks=[(0, task("Kasse")), (1, task("Lager"))],
+        )
+        edits, reorders = [], []
+        grid.widget.assignment_edited.connect(lambda assignment_id, value: edits.append((assignment_id, value)))
+        grid.widget.assignments_reordered.connect(reorders.append)
+
+        drag(grid.widget, grid.body(0), self.target_point(grid, 1, grid.body(0).x()))
+
+        assert len(edits) == 1
+        assert edits[0][0] == 0
+        assert edits[0][1] == Assignment(employee_id=0, task_id=1, timespan=span("09:00", "12:00"), note="Hinweis")
+        assert reorders == []
+
+    def test_transfer_to_task_zero_works(self):
+        grid = build_grid(
+            [(0, assignment_at(0, "09:00", "12:00", task_id=1))],
+            tasks=[(0, task("Kasse")), (1, task("Lager"))],
+        )
+        edits = []
+        grid.widget.assignment_edited.connect(lambda _, value: edits.append(value))
+
+        drag(grid.widget, grid.body(0), self.target_point(grid, 0, grid.body(0).x()))
+
+        assert edits[0].task_id == 0
+
+    def test_transfer_preserves_duration_and_clamps_to_destination_slot(self):
+        grid = build_grid(
+            [(0, assignment_at(0, "09:00", "12:00"))],
+            tasks=[
+                (0, task("Kasse", [slot("08:00", "16:00")])),
+                (1, task("Lager", [slot("10:00", "14:00")])),
+            ],
+        )
+        edits = []
+        grid.widget.assignment_edited.connect(lambda _, value: edits.append(value))
+
+        drag(grid.widget, grid.body(0), self.target_point(grid, 1, grid.body(0).x() + grid.pixels_for(30)))
+
+        assert edits[0].task_id == 1
+        assert edits[0].timespan == span("10:00", "13:00")
+
+    def test_vertical_resize_stays_on_the_original_task(self):
+        grid = build_grid(
+            [(0, assignment_at(0, "09:00", "12:00"))],
+            tasks=[(0, task("Kasse")), (1, task("Lager"))],
+        )
+        edits = []
+        grid.widget.assignment_edited.connect(lambda _, value: edits.append(value))
+        start = grid.right_edge(0)
+        destination = self.target_point(grid, 1, start.x() + grid.pixels_for(30))
+
+        drag(grid.widget, start, destination)
+
+        assert edits[0].task_id == 0
+        assert edits[0].timespan == span("09:00", "12:30")
+
+    def test_too_short_destination_shows_invalid_preview_and_does_not_edit(self):
+        grid = build_grid(
+            [(0, assignment_at(0, "09:00", "12:00"))],
+            tasks=[
+                (0, task("Kasse", [slot("08:00", "16:00")])),
+                (1, task("Lager", [slot("10:00", "11:00")])),
+            ],
+        )
+        edits = []
+        grid.widget.assignment_edited.connect(lambda _, value: edits.append(value))
+        destination = self.target_point(grid, 1, grid.body(0).x())
+
+        press(grid.widget, grid.body(0))
+        move(grid.widget, destination)
+        assert grid.widget._drag.preview_valid is False
+        assert grid.widget._drag.ghost_rect is not None
+        release(grid.widget, destination)
+
+        assert edits == []
+
+    def test_model_rejects_a_full_destination_without_changing_the_assignment(self):
+        model = ScheduleModel()
+        model.add_employee(employee("Anna"))
+        model.add_employee(employee("Ben"))
+        model.add_task(Weekday.MONDAY, task("Kasse", [slot("08:00", "16:00", 0, 2)]))
+        model.add_task(Weekday.MONDAY, task("Lager", [slot("08:00", "16:00", 0, 1)]))
+        model.add_assignment(Weekday.MONDAY, assignment_at(0, "09:00", "12:00"))
+        model.add_assignment(Weekday.MONDAY, assignment_at(1, "09:00", "12:00", task_id=1))
+        grid = build_grid(model.all_assignments(Weekday.MONDAY), tasks=model.all_tasks(Weekday.MONDAY))
+        grid.widget.set_placement_validator(
+            lambda assignment_id, value: model.assignment_error(Weekday.MONDAY, value, assignment_id)
+        )
+        edits = []
+        grid.widget.assignment_edited.connect(lambda _, value: edits.append(value))
+        destination = self.target_point(grid, 1, grid.body(0).x())
+
+        press(grid.widget, grid.body(0))
+        move(grid.widget, destination)
+        assert grid.widget._drag.preview_valid is False
+        release(grid.widget, destination)
+
+        assert edits == []
+        assert model.all_assignments(Weekday.MONDAY)[0][1].task_id == 0
+
+    def test_window_commits_a_transfer_as_one_undoable_edit(self):
+        model = ScheduleModel()
+        model.add_employee(employee("Anna"))
+        model.add_task(Weekday.MONDAY, task("Kasse"))
+        model.add_task(Weekday.MONDAY, task("Lager"))
+        model.add_assignment(Weekday.MONDAY, assignment_at(0, "09:00", "12:00"))
+        window = MainWindow(model)
+        window.show()
+        QApplication.processEvents()
+        grid = Grid(window._day_selection_panel._schedule_views[Weekday.MONDAY])
+
+        drag(grid.widget, grid.body(0), self.target_point(grid, 1, grid.body(0).x()))
+
+        assert model.all_assignments(Weekday.MONDAY)[0][1].task_id == 1
+        assert window._history.depth == (1, 0)
+        window._on_undo()
+        assert model.all_assignments(Weekday.MONDAY)[0][1].task_id == 0
 
 
 class TestResizing:

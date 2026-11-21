@@ -44,6 +44,7 @@ class DragState:
     assignment_id: ID = -1
     origin_timespan: Timespan | None = None
     preview_timespan: Timespan | None = None
+    preview_task_id: ID | None = None
     preview_row: int = 0
     preview_valid: bool = True
     swap_with_id: ID | None = None

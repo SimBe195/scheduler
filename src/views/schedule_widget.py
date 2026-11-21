@@ -529,8 +529,18 @@ class ScheduleWidget(QWidget):
         minutes = (pos.x() - self._drag.start_pos.x()) / self.grid_width * day_minutes
         return round(minutes / STEP_MINUTES) * STEP_MINUTES
 
-    def _candidate_timespan(self, pos: QPoint) -> Timespan | None:
-        """The timespan the current drag would produce, clamped to its slot."""
+    def _candidate_task_id(self, pos: QPoint) -> ID | None:
+        assignment = self._assignments.get(self._drag.assignment_id)
+        if assignment is None:
+            return None
+        if self._drag.mode is not DragMode.MOVE:
+            return assignment.task_id
+        # Beyond the last task, preserve the old within-task clamp behavior.
+        hovered_task_id = self._layout.task_at(pos.y())
+        return assignment.task_id if hovered_task_id is None else hovered_task_id
+
+    def _candidate_timespan(self, pos: QPoint, task_id: ID) -> Timespan | None:
+        """Move as a rigid block into a fitting destination slot; resize in place."""
         origin = self._drag.origin_timespan
         if origin is None:
             return None
@@ -546,11 +556,31 @@ class ScheduleWidget(QWidget):
 
         if self._drag.mode is DragMode.MOVE:
             duration = origin.total_minutes()
-            start = origin.start.shifted(delta)
+            desired_start = origin.start.shifted(delta)
+            if task_id != assignment.task_id:
+                task = self._tasks.get(task_id)
+                if task is None:
+                    return None
+                candidates = []
+                for destination_slot in task.slots:
+                    if destination_slot.start.minutes_until(destination_slot.end) < duration:
+                        continue
+                    latest = destination_slot.end.shifted(-duration)
+                    start = max(destination_slot.start, min(desired_start, latest))
+                    candidates.append((abs(start.minutes - desired_start.minutes), start.minutes, start))
+                if candidates:
+                    start = min(candidates)[2]
+                    return Timespan(start, start.shifted(duration))
+
+                # A task with no long-enough slot still shows a red preview.
+                latest = TIME_END.shifted(-duration)
+                start = max(TIME_START, min(desired_start, latest))
+                return Timespan(start, start.shifted(duration))
+
             # Shift as a rigid block: clamp the start so the whole bar stays
             # inside the slot rather than letting it shrink at the boundary.
             earliest, latest = slot.start, slot.end.shifted(-duration)
-            start = max(earliest, min(start, latest))
+            start = max(earliest, min(desired_start, latest))
             return Timespan(start, start.shifted(duration))
 
         if self._drag.mode is DragMode.RESIZE_START:
@@ -565,19 +595,28 @@ class ScheduleWidget(QWidget):
 
         return None
 
-    def _stack_swap_target(self, pos: QPoint, candidate: Timespan) -> tuple[int, ID | None]:
-        """The row a vertical drag points at, and the bar to swap with.
-
-        Vertical movement is confined to the dragged assignment's own task, so
-        a drag can restack a bar but never re-task it.
-        """
+    def _stack_swap_target(self, pos: QPoint, candidate: Timespan, task_id: ID) -> tuple[int, ID | None]:
+        """Place a cross-task preview in a free row; retain same-task restacking."""
         assignment = self._assignments.get(self._drag.assignment_id)
         if assignment is None:
             return self._drag.preview_row, None
 
-        task_id = assignment.task_id
-        start_row = self._layout.bands[task_id].start_row
-        last_row = start_row + self._layout.bands[task_id].total_rows - 1
+        band = self._layout.band(task_id)
+        if band is None:
+            return self._drag.preview_row, None
+        start_row, last_row = band.start_row, band.last_row
+
+        if task_id != assignment.task_id:
+            for row in range(start_row, last_row + 1):
+                rect = self._layout.rect_for_timespan(start_row=row, timespan=candidate)
+                if all(
+                    not rect.intersects(other_rect)
+                    for other_id, other_rect in self._layout.assignment_regions.items()
+                    if self._assignments[other_id].task_id == task_id
+                    and self._assignments[other_id].timespan.overlaps(candidate)
+                ):
+                    return row, None
+            return last_row, None
 
         row_delta = round((pos.y() - self._drag.start_pos.y()) / self.row_height)
         target_row = self._layout.assignment_rows.get(self._drag.assignment_id, start_row) + row_delta
@@ -593,20 +632,27 @@ class ScheduleWidget(QWidget):
         return target_row, None
 
     def _update_drag_preview(self, pos: QPoint) -> None:
-        candidate = self._candidate_timespan(pos)
+        task_id = self._candidate_task_id(pos)
+        candidate = self._candidate_timespan(pos, task_id) if task_id is not None else None
+        self._drag.preview_task_id = task_id
         if candidate is None:
             self._drag.preview_timespan = None
+            self._drag.preview_valid = False
+            self._drag.swap_with_id = None
             self._drag.ghost_rect = None
             return
 
         self._drag.preview_timespan = candidate
-        self._drag.preview_row, self._drag.swap_with_id = self._stack_swap_target(pos, candidate)
-        self._drag.preview_valid = self._is_candidate_valid(candidate)
+        self._drag.preview_row, self._drag.swap_with_id = self._stack_swap_target(pos, candidate, task_id)
+        self._drag.preview_valid = self._is_candidate_valid(candidate, task_id)
         self._drag.ghost_rect = self._layout.rect_for_timespan(start_row=self._drag.preview_row, timespan=candidate)
 
-    def _is_candidate_valid(self, candidate: Timespan) -> bool:
+    def _is_candidate_valid(self, candidate: Timespan, task_id: ID) -> bool:
         assignment = self._assignments.get(self._drag.assignment_id)
-        if assignment is None:
+        if assignment is None or task_id in self._collapsed_task_ids or task_id in self._hidden_task_ids:
+            return False
+        task = self._tasks.get(task_id)
+        if task is None or not any(slot.start <= candidate.start and candidate.end <= slot.end for slot in task.slots):
             return False
         if self._assignment_error is None:
             return True
@@ -615,7 +661,7 @@ class ScheduleWidget(QWidget):
                 self._drag.assignment_id,
                 Assignment(
                     employee_id=assignment.employee_id,
-                    task_id=assignment.task_id,
+                    task_id=task_id,
                     timespan=candidate,
                     note=assignment.note,
                 ),
@@ -636,17 +682,21 @@ class ScheduleWidget(QWidget):
 
         swap_with_id = self._drag.swap_with_id
         timespan_changed = candidate != origin
+        task_id = self._drag.preview_task_id
+        if task_id is None:
+            return
+        task_changed = task_id != assignment.task_id
 
         # Restack before the edit refreshes the model order.
         if swap_with_id is not None:
             self._swap_in_order(self._drag.assignment_id, swap_with_id)
 
-        if timespan_changed:
+        if timespan_changed or task_changed:
             self.assignment_edited.emit(
                 self._drag.assignment_id,
                 Assignment(
                     employee_id=assignment.employee_id,
-                    task_id=assignment.task_id,
+                    task_id=task_id,
                     timespan=candidate,
                     note=assignment.note,
                 ),
