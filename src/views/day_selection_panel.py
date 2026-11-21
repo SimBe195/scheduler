@@ -21,10 +21,12 @@ from ..task import Task
 from ..types import ID, Weekday
 from ..views.time_header_widget import TimeHeaderWidget
 from .employee_indicator import EmployeeIndicator
+from .employee_timeline import EmployeeTimeline
 from .schedule_widget import ScheduleWidget
 from .warning_panel import FilterMenu
 
 NEW_TASK_BUTTON_VERTICAL_MARGIN = 3
+EMPLOYEE_TIMELINE_GAP = 6
 
 
 class DaySelectionPanel(QWidget):
@@ -88,6 +90,7 @@ class DaySelectionPanel(QWidget):
         self._schedule_views = {}
         self._new_task_rows: dict[Weekday, QPushButton] = {}
         self._time_headers: dict[Weekday, TimeHeaderWidget] = {}
+        self._employee_timelines: dict[Weekday, EmployeeTimeline] = {}
 
         for weekday in Weekday:
             tab = QWidget()
@@ -117,10 +120,16 @@ class DaySelectionPanel(QWidget):
             header = TimeHeaderWidget(schedule_view)
             self._time_headers[weekday] = header
 
+            timeline = EmployeeTimeline(schedule_view)
+            timeline.task_activated.connect(partial(self._jump_to_task, weekday))
+            self._employee_timelines[weekday] = timeline
+
             new_task_row = self._build_new_task_row(weekday, header)
             self._new_task_rows[weekday] = new_task_row
 
             tab_layout.addWidget(header)
+            tab_layout.addWidget(timeline)
+            tab_layout.addSpacing(EMPLOYEE_TIMELINE_GAP)
             tab_layout.addWidget(schedule_scroll_area)
 
             tab.setLayout(tab_layout)
@@ -192,6 +201,14 @@ class DaySelectionPanel(QWidget):
         self._rebuild_task_filter_menu()
         self.current_day_changed.emit(list(Weekday)[current])
 
+    def _jump_to_task(self, weekday: Weekday, task_id: ID) -> None:
+        if task_id not in self._tasks_by_day[weekday]:
+            return
+        self._set_task_hidden(weekday, task_id, False)
+        if self._current_employee_id in self._hidden_employee_ids:
+            self._set_employee_hidden(self._current_employee_id, False)
+        self._schedule_views[weekday].scroll_to_task(task_id)
+
     def _on_assignment_created(self, assignment: Assignment) -> None:
         self.assignment_created.emit(self.get_current_day(), assignment)
 
@@ -219,7 +236,10 @@ class DaySelectionPanel(QWidget):
         self._update_indicator()
 
     def _update_indicator(self) -> None:
-        self._employee_indicator.set_employee(self._employees.get(self._current_employee_id))
+        employee = self._employees.get(self._current_employee_id)
+        self._employee_indicator.set_employee(employee)
+        for timeline in self._employee_timelines.values():
+            timeline.set_employee(self._current_employee_id if employee is not None else None, employee)
 
     def set_employees(self, employees: list[tuple[ID, Employee]], update: bool = True) -> None:
         changed = dict(employees) != self._employees
@@ -344,6 +364,7 @@ class DaySelectionPanel(QWidget):
         if changed:
             self._hidden_task_ids[weekday].intersection_update(self._tasks_by_day[weekday])
         self._schedule_views[weekday].set_tasks(tasks, update=update)
+        self._employee_timelines[weekday].set_tasks(tasks)
         self._schedule_views[weekday].set_hidden_task_ids(self._hidden_task_ids[weekday])
         if changed and weekday == self.get_current_day():
             self._rebuild_task_filter_menu()
@@ -355,3 +376,4 @@ class DaySelectionPanel(QWidget):
         update: bool = True,
     ) -> None:
         self._schedule_views[weekday].set_assignments(assignments, update=update)
+        self._employee_timelines[weekday].set_assignments(assignments)

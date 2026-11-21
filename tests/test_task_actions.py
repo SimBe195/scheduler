@@ -259,25 +259,30 @@ class TestNewTaskButton:
     def test_it_lives_inside_the_time_ruler(self, panel):
         assert self.button(panel).parent() is panel._time_headers[Weekday.MONDAY]
 
-    def test_it_costs_the_schedule_no_height(self, panel):
-        """A row of its own would push the grid down and break the time lines."""
+    def test_the_button_has_no_row_of_its_own(self, panel):
         layout = panel._tabs.widget(0).layout()
         assert layout is not None
-        kinds = [type(layout.itemAt(i).widget()).__name__ for i in range(layout.count())]
+        kinds = [
+            type(layout.itemAt(i).widget()).__name__ if layout.itemAt(i).widget() is not None else "spacing"
+            for i in range(layout.count())
+        ]
 
-        assert kinds == ["TimeHeaderWidget", "QScrollArea"]
+        assert kinds == ["TimeHeaderWidget", "EmployeeTimeline", "spacing", "QScrollArea"]
 
-    def test_the_ruler_sits_flush_on_the_grid(self, panel):
-        """Nothing between them, so the tick marks meet the grid's lines."""
+    def test_the_overview_is_separated_from_the_grid(self, panel):
         header = panel._time_headers[Weekday.MONDAY]
+        timeline = panel._employee_timelines[Weekday.MONDAY]
         grid = panel._schedule_views[Weekday.MONDAY]
         panel.resize(1000, 500)
         QApplication.processEvents()
 
         ruler_bottom = header.mapToGlobal(QPoint(0, header.height())).y()
+        timeline_top = timeline.mapToGlobal(QPoint(0, 0)).y()
+        timeline_bottom = timeline.mapToGlobal(QPoint(0, timeline.height())).y()
         grid_top = grid.mapToGlobal(QPoint(0, 0)).y()
 
-        assert grid_top == ruler_bottom
+        assert timeline_top == ruler_bottom
+        assert grid_top - timeline_bottom == 6
 
     def test_it_explains_itself(self, panel):
         assert self.button(panel).toolTip()

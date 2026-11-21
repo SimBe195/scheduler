@@ -2,7 +2,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import ClassVar, override
 
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QContextMenuEvent,
     QFont,
@@ -886,6 +886,23 @@ class ScheduleWidget(QWidget):
             return
         self._collapsed_task_ids ^= {task_id}
         self._rebuild_after_visibility_change()
+
+    def scroll_to_task(self, task_id: ID) -> None:
+        """Expand and bring a visible task to the top of the scrolling grid."""
+        if task_id not in self._tasks or task_id in self._hidden_task_ids:
+            return
+        if task_id in self._collapsed_task_ids:
+            self.toggle_task(task_id)
+        if self._scroll_area is None:
+            return
+
+        # Let Qt update the scrollbar range after an expansion or filter change.
+        def scroll() -> None:
+            band = self._layout.band(task_id)
+            if band is not None and self._scroll_area is not None:
+                self._scroll_area.verticalScrollBar().setValue(band.start_row * self.row_height)
+
+        QTimer.singleShot(0, scroll)
 
     def expand_all_tasks(self) -> None:
         if not self._collapsed_task_ids:
